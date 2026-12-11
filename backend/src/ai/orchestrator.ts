@@ -19,6 +19,7 @@ import {
   type PhotoCaptionInput,
   type PhotoCaptionOutput,
   type PhotoOnboardingResult,
+  type PhotoQuality,
   type ProactiveTriageInput,
   type ProactiveTriageOutput,
 } from "./contracts";
@@ -31,6 +32,7 @@ import {
   type LLMGateway,
   type LlmGatewayRequest,
   type LlmGatewayResponse,
+  type OnDemandImagePayload,
   type ToolCallResultMessage,
 } from "./gateway";
 import { LiveGeminiGateway } from "./gemini-gateway";
@@ -38,6 +40,7 @@ import { MockBotanicalLLMGateway } from "./mock-gateway";
 import { LiveOpenAIGateway } from "./openai-gateway";
 import {
   buildAgentSystemPrompt,
+  buildPhotoRetakeGuidance,
   buildSafeFallbackOutput,
   formatVolumeForUser,
 } from "./prompts";
@@ -52,7 +55,7 @@ import {
 export interface OrchestratorExtras {
   gateways?: GatewayBundle;
   photoOcrText?: string;
-  photoQualityHint?: "clear" | "blurry" | "dark";
+  photoQualityHint?: PhotoQuality;
   onboardingRoomKnown?: boolean;
   onboardingConfidenceHint?: number;
   /** Optional chaos hook invoked right after persisting llm_call checkpoint */
@@ -117,15 +120,62 @@ export async function runAgentTurn(
     .bind(input.runId, input.user.id, input.threadId, input.idempotencyKey, input.nowMs)
     .run();
 
-  // Step 1: Assemble Zero-Image-Replay Context Pack
+  // Step 1: Assemble Zero-Image-Replay Context Pack (plus metadata for current-turn attached photos only)
   const assembled = await assembleContextPack({
     db,
     user: input.user,
     threadId: input.threadId,
     plantId: input.plantId,
     roomId: input.roomId,
+    attachedPhotoIds: input.attachedPhotoIds,
     nowMs: input.nowMs,
   });
+
+  // Merge current-turn attached photo metadata from HTTP route or D1 assembly
+  const attachedPhotoNotes: Array<{
+    photoId: string;
+    photoQuality: PhotoQuality;
+    altTextShort: string;
+  }> = [];
+  const seenNoteIds = new Set<string>();
+  for (const meta of input.attachedPhotoMetadata ?? []) {
+    if (seenNoteIds.has(meta.photoId)) continue;
+    seenNoteIds.add(meta.photoId);
+    attachedPhotoNotes.push({
+      photoId: meta.photoId,
+      photoQuality: meta.photoQuality,
+      altTextShort: meta.altTextShort,
+    });
+  }
+  for (const det of assembled.attachedPhotoDetails) {
+    if (seenNoteIds.has(det.photoId)) continue;
+    seenNoteIds.add(det.photoId);
+    attachedPhotoNotes.push({
+      photoId: det.photoId,
+      photoQuality: det.photoQuality,
+      altTextShort: det.altTextShort,
+    });
+  }
+
+  // Load ONLY newly attached current-turn JPEG bytes (max 2) from R2 so Live Gemini/OpenAI see
+  // the user's new photo while keeping 100% Zero-Image-Replay on all historical photos!
+  const currentTurnImages: OnDemandImagePayload[] = [];
+  for (const det of assembled.attachedPhotoDetails.slice(0, 2)) {
+    const obj = await input.env.PHOTOS_BUCKET.get(det.r2FullKey);
+    if (!obj) continue;
+    const buf = await obj.arrayBuffer();
+    if (buf.byteLength === 0) continue;
+    currentTurnImages.push({
+      photoId: det.photoId,
+      mimeType: "image/jpeg",
+      bytesBase64: uint8ToBase64(new Uint8Array(buf)),
+      detail: "high",
+    });
+  }
+
+  const detectedPoorQuality = attachedPhotoNotes.find((n) => n.photoQuality !== "clear")?.photoQuality;
+  const effectivePhotoQualityHint: PhotoQuality | undefined =
+    extras?.photoQualityHint ?? detectedPoorQuality;
 
   await db
     .prepare(`UPDATE ai_runs SET state = 'context_loaded' WHERE id = ? AND user_id = ?`)
@@ -217,6 +267,14 @@ export async function runAgentTurn(
           MAX_OUTPUT_TOKENS_PER_RUN - cumulativeOutputTokens,
         );
 
+        const mergedTurnImages: OnDemandImagePayload[] = [];
+        const seenImgIds = new Set<string>();
+        for (const img of [...currentTurnImages, ...counters.loadedImages]) {
+          if (seenImgIds.has(img.photoId) || mergedTurnImages.length >= 2) continue;
+          seenImgIds.add(img.photoId);
+          mergedTurnImages.push(img);
+        }
+
         const gatewayReq: LlmGatewayRequest = {
           runId: input.runId,
           provider: gateways.primary.provider,
@@ -230,8 +288,10 @@ export async function runAgentTurn(
           userMessage: input.userMessage,
           roomScope: input.scope === "room",
           attachedPhotoIds: input.attachedPhotoIds,
+          attachedPhotoNotes,
+          hasExplicitCareProfile: assembled.hasExplicitCareProfile,
           photoOcrText: extras?.photoOcrText,
-          photoQualityHint: extras?.photoQualityHint,
+          photoQualityHint: effectivePhotoQualityHint,
           onboardingRoomKnown: extras?.onboardingRoomKnown,
           onboardingConfidenceHint: extras?.onboardingConfidenceHint,
           featureFlags: {
@@ -239,7 +299,7 @@ export async function runAgentTurn(
             ai_expert_subagent_enabled: input.flags.ai_expert_subagent_enabled,
           },
           degradedToTier1: input.degradedToTier1,
-          onDemandImages: counters.loadedImages.slice(0, 2),
+          onDemandImages: mergedTurnImages,
           toolDeclarations,
           toolHistory,
           iteration,
@@ -750,10 +810,13 @@ export async function captionUploadedPhoto(
   });
 
   const cap = callRes.response;
+  const photoQuality: PhotoQuality = cap.photoQuality;
+  const retakeGuidance =
+    cap.retakeGuidance ?? buildPhotoRetakeGuidance(language, photoQuality);
   let onboarding: PhotoOnboardingResult | null = null;
 
   if (input.triggerOnboarding && input.flags.ai_photo_onboarding_enabled) {
-    if (cap.visualObservations.is_blurry_or_dark) {
+    if (cap.visualObservations.is_blurry_or_dark || photoQuality !== "clear") {
       onboarding = {
         status: "needs_retake",
         confidence: cap.visualObservations.confidence,
@@ -766,9 +829,10 @@ export async function captionUploadedPhoto(
         speciesScientific: null,
         careProfile: null,
         consumerMessage:
-          language === "PL"
+          retakeGuidance ??
+          (language === "PL"
             ? "Zdjęcie jest lekko rozmazane — zrób bliższe ujęcie w jaśniejszym świetle."
-            : "That photo is a little blurry — try a closer shot in brighter light.",
+            : "That photo is a little blurry — try a closer shot in brighter light."),
         clarificationChips: [
           {
             chip_id: "retake_photo",
@@ -923,6 +987,8 @@ export async function captionUploadedPhoto(
     outputTokens: cap.usage.outputTokens,
     imageTokens: cap.usage.imageTokens,
     estimatedCostUsd: cap.usage.estimatedCostUsd,
+    photoQuality,
+    retakeGuidance,
     onboarding,
   };
 }

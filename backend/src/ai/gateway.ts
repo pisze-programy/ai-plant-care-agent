@@ -1,4 +1,5 @@
 import { parseAdapterMode, type Env } from "../env";
+import type { PhotoQuality } from "./prompts";
 import type {
   ActionCard,
   BotanicalCareProfile,
@@ -157,8 +158,14 @@ export interface LlmGatewayRequest {
   userMessage: string;
   roomScope: boolean;
   attachedPhotoIds: string[];
+  attachedPhotoNotes?: Array<{
+    photoId: string;
+    photoQuality: PhotoQuality;
+    altTextShort: string;
+  }>;
+  hasExplicitCareProfile?: boolean;
   photoOcrText?: string;
-  photoQualityHint?: "clear" | "blurry" | "dark";
+  photoQualityHint?: PhotoQuality;
   onboardingRoomKnown?: boolean;
   onboardingConfidenceHint?: number;
   featureFlags: {
@@ -210,6 +217,8 @@ export interface LlmPhotoCaptionResponse {
   provider: ConcreteAIProvider;
   modelId: string;
   altTextShort: string;
+  photoQuality: PhotoQuality;
+  retakeGuidance: string | null;
   visualObservations: VisualObservations;
   suggestedCareProfile: BotanicalCareProfile | null;
   usage: LlmUsageStats;

@@ -5,7 +5,10 @@ import {
   requireAuth,
   type AppVariables,
 } from "../auth/middleware";
-import { sanitizeUser } from "../db/repository";
+import {
+  computeNextCheckAfterWatering,
+  sanitizeUser,
+} from "../db/repository";
 import type { Env } from "../env";
 import { parseBoundedJson } from "../guardrails/payload";
 import {
@@ -197,10 +200,23 @@ export function createSyncRoutes(): Hono<{
 
     for (const action of body.care_actions) {
       const plant = await c.env.DB.prepare(
-        "SELECT id, room_id, last_watered_at FROM plants WHERE id = ? AND user_id = ? LIMIT 1",
+        `SELECT id, room_id, health_status, care_profile_json,
+                last_watered_at, next_check_at, paused_until
+         FROM plants WHERE id = ? AND user_id = ? LIMIT 1`,
       )
         .bind(action.plant_id, user.id)
-        .first<{ id: string; room_id: string | null; last_watered_at: number | null }>();
+        .first<
+          Pick<
+            PlantRow,
+            | "id"
+            | "room_id"
+            | "health_status"
+            | "care_profile_json"
+            | "last_watered_at"
+            | "next_check_at"
+            | "paused_until"
+          >
+        >();
 
       if (!plant) {
         skippedActionIds.push(action.id);
@@ -247,15 +263,26 @@ export function createSyncRoutes(): Hono<{
         ),
       );
 
-      if (
-        action.action_type === "water" &&
-        !action.reverted_at &&
-        (plant.last_watered_at === null || action.performed_at > plant.last_watered_at)
-      ) {
+      if (action.action_type === "water" && !action.reverted_at) {
+        if (
+          plant.last_watered_at === null ||
+          action.performed_at >= plant.last_watered_at
+        ) {
+          const nextCheckAt = computeNextCheckAfterWatering(
+            plant,
+            action.performed_at,
+          );
+          statements.push(
+            c.env.DB.prepare(
+              "UPDATE plants SET last_watered_at = ?, next_check_at = ?, updated_at = ? WHERE id = ? AND user_id = ?",
+            ).bind(action.performed_at, nextCheckAt, nowMs, plant.id, user.id),
+          );
+        }
         statements.push(
           c.env.DB.prepare(
-            "UPDATE plants SET last_watered_at = ?, updated_at = ? WHERE id = ? AND user_id = ?",
-          ).bind(action.performed_at, nowMs, plant.id, user.id),
+            `UPDATE proactive_jobs SET status = 'completed', locked_at = NULL, updated_at = ?
+             WHERE user_id = ? AND plant_id = ? AND job_type = 'water_check' AND status = 'pending'`,
+          ).bind(nowMs, user.id, plant.id),
         );
       }
 

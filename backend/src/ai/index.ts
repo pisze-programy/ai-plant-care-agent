@@ -44,7 +44,12 @@ export {
 export { MockBotanicalLLMGateway } from "./mock-gateway";
 export { LiveGeminiGateway } from "./gemini-gateway";
 export { LiveOpenAIGateway } from "./openai-gateway";
-export { assembleContextPack, type AssembledContextResult } from "./context-assembler";
+export {
+  assembleContextPack,
+  inferPhotoQualityFromMetadata,
+  type AssembledContextResult,
+  type AttachedPhotoContext,
+} from "./context-assembler";
 export {
   COMPACTION_MESSAGE_THRESHOLD,
   COMPACTION_TOKEN_THRESHOLD,
@@ -58,17 +63,23 @@ export {
   buildCompactionMergeSystemPrompt,
   buildExpertConsultSystemPrompt,
   buildPhotoCaptionSystemPrompt,
+  buildPhotoRetakeGuidance,
   buildProactiveTriageSystemPrompt,
   buildSafeFallbackOutput,
   calculateBotanicalCareGuidance,
   cmToInches,
+  flOzToMl,
   formatContextPackForPrompt,
   formatLengthForUser,
+  formatPolishRoomDestination,
+  formatPolishRoomLocation,
   formatVolumeForUser,
+  inchesToCm,
   mlToFluidOz,
   UNTRUSTED_DATA_END,
   UNTRUSTED_DATA_START,
   wrapUntrustedUserData,
+  type PhotoQuality,
 } from "./prompts";
 export {
   buildToolDeclarations,

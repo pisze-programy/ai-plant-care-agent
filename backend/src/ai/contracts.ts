@@ -38,6 +38,15 @@ export const MAX_INPUT_TOKENS_PER_RUN = 8_000;
 export const MAX_OUTPUT_TOKENS_PER_RUN = 2_000;
 export const MIN_PROACTIVE_SPACING_MS = 12 * 60 * 60 * 1000; // 12 hours
 
+export type PhotoQuality = "clear" | "blurry" | "dark" | "too_far";
+
+export interface AttachedPhotoMetadata {
+  photoId: string;
+  photoQuality: PhotoQuality;
+  altTextShort: string;
+  visualObservationsJson: string;
+}
+
 // ---------------------------------------------------------------------------
 // 1. Agent Turn Execution Contract (`POST /v1/chat/turn`)
 // ---------------------------------------------------------------------------
@@ -53,6 +62,7 @@ export interface AgentTurnInput {
   roomId: string | null;
   userMessage: string;
   attachedPhotoIds: string[];
+  attachedPhotoMetadata?: AttachedPhotoMetadata[];
   flags: FeatureFlags;
   /** True when global daily USD spend is >= 80% of AI_DAILY_BUDGET_USD */
   degradedToTier1: boolean;
@@ -130,6 +140,8 @@ export interface PhotoCaptionOutput {
   outputTokens: number;
   imageTokens: number;
   estimatedCostUsd: number;
+  photoQuality?: PhotoQuality;
+  retakeGuidance?: string | null;
   onboarding: PhotoOnboardingResult | null;
 }
 

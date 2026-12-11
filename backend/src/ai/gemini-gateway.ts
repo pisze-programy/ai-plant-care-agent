@@ -29,8 +29,10 @@ import {
   buildCompactionMergeSystemPrompt,
   buildExpertConsultSystemPrompt,
   buildPhotoCaptionSystemPrompt,
+  buildPhotoRetakeGuidance,
   buildProactiveTriageSystemPrompt,
   formatContextPackForPrompt,
+  type PhotoQuality,
 } from "./prompts";
 
 interface GeminiGenerateContentResponse {
@@ -152,6 +154,7 @@ export class LiveGeminiGateway implements LLMGateway {
       request.contextPack,
       request.userMessage,
       request.photoOcrText,
+      request.attachedPhotoNotes,
     );
 
     const parts: Array<Record<string, unknown>> = [{ text: userText }];
@@ -350,11 +353,20 @@ export class LiveGeminiGateway implements LLMGateway {
     const inputTokens = payload.usageMetadata?.promptTokenCount ?? 810;
     const outputTokens = payload.usageMetadata?.candidatesTokenCount ?? 220;
     const imageTokens = 560;
+    const photoQuality = deriveCaptionPhotoQuality(
+      altTextShort,
+      visualObservations.is_blurry_or_dark,
+      visualObservations.leaf_condition,
+      request.width,
+      request.height,
+    );
 
     return {
       provider: "gemini",
       modelId,
       altTextShort,
+      photoQuality,
+      retakeGuidance: buildPhotoRetakeGuidance(request.language, photoQuality),
       visualObservations,
       suggestedCareProfile: profileValidated.success ? profileValidated.data : null,
       usage: {
@@ -616,6 +628,21 @@ export class LiveGeminiGateway implements LLMGateway {
       },
     };
   }
+}
+
+function deriveCaptionPhotoQuality(
+  altTextShort: string,
+  isBlurryOrDark: boolean,
+  leafCondition: string,
+  width: number,
+  height: number,
+): PhotoQuality {
+  if (width < 120 || height < 120) return "blurry";
+  const text = `${altTextShort} ${leafCondition}`.toLowerCase();
+  if (/(?:too far|far away|distant|za daleko)/i.test(text)) return "too_far";
+  if (/(?:too dark|low-light|underexposed|very dark|za ciemne|ciemne)/i.test(text)) return "dark";
+  if (isBlurryOrDark || /(?:blurry|out of focus|rozmazan)/i.test(text)) return "blurry";
+  return "clear";
 }
 
 function parseJsonSafely(raw: string): unknown {

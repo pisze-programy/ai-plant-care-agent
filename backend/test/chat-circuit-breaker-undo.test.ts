@@ -359,7 +359,7 @@ describe("Chat Turns, Circuit Breakers, Idempotency, Undo Rollback, Care Journal
       action: { id: string; summary_1line: string };
       audit_id: string;
     };
-    expect(logJson.action.summary_1line).toBe("Watered 17 oz");
+    expect(logJson.action.summary_1line).toBe("Watered 17 fl oz");
 
     // 2. Care Journal Dossier includes plant, care_profile, and logged action
     const dossierRes = await app.fetch(
@@ -730,5 +730,230 @@ describe("Chat Turns, Circuit Breakers, Idempotency, Undo Rollback, Care Journal
     };
     expect(syncForeignJson.applied_actions).toBe(0);
     expect(syncForeignJson.skipped_action_ids).toContain(foreignActionId);
+  });
+
+  it("formats 0 ml as '0 fl oz' (never '1 oz'), advances next_check_at & completes water_check jobs on watering, preserves recovering pause, and returns prompt_goal in dossier", async () => {
+    const ai = createTestAIController();
+    const app = createApp(ai.service);
+    const user = await signInTestUser(app, env, {
+      appleSub: "smart_silence_water_user",
+      measurementUnit: "imperial",
+    });
+    const { roomId, plantId: healthyPlantId } = await seedRoomAndPlant(
+      env.DB,
+      user.userId,
+      { plantNickname: "Healthy Monstera" },
+    );
+
+    const nowMs = Date.now();
+    const recoveringPlantId = generateId("plt");
+    const recoveringNextCheck = nowMs + 5 * 86_400_000;
+    const pausedUntil = nowMs + 6 * 86_400_000;
+
+    // Seed a recovering/paused Ficus plus pending water_check & photo_followup jobs
+    const healthyWaterJobId = generateId("job");
+    const healthyPhotoJobId = generateId("job");
+    const recoveringWaterJobId = generateId("job");
+
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO plants (
+          id, user_id, room_id, nickname, species_common, species_scientific,
+          pot_type, pot_size_cm, soil_type, care_profile_json, health_status,
+          primary_photo_id, last_watered_at, next_check_at, paused_until,
+          created_at, updated_at, deleted_at
+        ) VALUES (?, ?, ?, 'Recovering Ficus', 'Fiddle Leaf Fig', 'Ficus lyrata',
+          'ceramic_glazed', 20, 'peat mix',
+          '{"growth_stage":"recovering","water_volume_ml":null,"base_check_interval_days":8,"active_recovery_plan":{"issue":"Overwatered","steps":["Pause water"],"next_review_at_utc":"2026-12-18T09:00:00Z","photo_check_reason":"Check leaves"}}',
+          'watch', NULL, NULL, ?, ?, ?, ?, NULL)`,
+      ).bind(
+        recoveringPlantId,
+        user.userId,
+        roomId,
+        recoveringNextCheck,
+        pausedUntil,
+        nowMs,
+        nowMs,
+      ),
+      env.DB.prepare(
+        `INSERT INTO proactive_jobs (
+          id, user_id, room_id, plant_id, job_type, due_at,
+          suggested_action_json, prompt_goal, status, retry_count,
+          locked_at, last_error, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, 'water_check', ?, '{}', 'Check Monstera topsoil moisture', 'pending', 0, NULL, NULL, ?, ?)`,
+      ).bind(healthyWaterJobId, user.userId, roomId, healthyPlantId, nowMs - 1000, nowMs, nowMs),
+      env.DB.prepare(
+        `INSERT INTO proactive_jobs (
+          id, user_id, room_id, plant_id, job_type, due_at,
+          suggested_action_json, prompt_goal, status, retry_count,
+          locked_at, last_error, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, 'photo_followup', ?, '{}', 'Check new leaf unfurling', 'pending', 0, NULL, NULL, ?, ?)`,
+      ).bind(healthyPhotoJobId, user.userId, roomId, healthyPlantId, nowMs + 86_400_000, nowMs, nowMs),
+      env.DB.prepare(
+        `INSERT INTO proactive_jobs (
+          id, user_id, room_id, plant_id, job_type, due_at,
+          suggested_action_json, prompt_goal, status, retry_count,
+          locked_at, last_error, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, 'water_check', ?, '{}', 'Stale Ficus check', 'pending', 0, NULL, NULL, ?, ?)`,
+      ).bind(recoveringWaterJobId, user.userId, roomId, recoveringPlantId, nowMs - 1000, nowMs, nowMs),
+    ]);
+
+    // 1. Dossier returns prompt_goal on upcoming_checks
+    const dossierRes = await app.fetch(
+      new Request(`https://api.savia.test/v1/rooms/${roomId}/dossier`, {
+        headers: { authorization: `Bearer ${user.accessToken}` },
+      }),
+      env,
+    );
+    expect(dossierRes.status).toBe(200);
+    const dossier = (await dossierRes.json()) as {
+      upcoming_checks: Array<{ id: string; prompt_goal: string }>;
+    };
+    const photoCheck = dossier.upcoming_checks.find((j) => j.id === healthyPhotoJobId);
+    expect(photoCheck?.prompt_goal).toBe("Check new leaf unfurling");
+
+    // 2. Logging 0 ml watering in Imperial MUST format as "Watered 0 fl oz" (NEVER "1 oz")
+    // AND preserve recovering/paused plant's next_check_at & paused_until while completing stale water_check
+    const zeroWaterRes = await app.fetch(
+      new Request("https://api.savia.test/v1/actions/log", {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${user.accessToken}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          plant_id: recoveringPlantId,
+          action_type: "water",
+          amount_ml: 0,
+          source: "chat_chip",
+          performed_at: nowMs,
+        }),
+      }),
+      env,
+    );
+    expect(zeroWaterRes.status).toBe(201);
+    const zeroWaterJson = (await zeroWaterRes.json()) as {
+      action: { summary_1line: string };
+    };
+    expect(zeroWaterJson.action.summary_1line).toBe("Watered 0 fl oz");
+
+    const recoveringAfter = await env.DB.prepare(
+      "SELECT next_check_at, paused_until FROM plants WHERE id = ?",
+    )
+      .bind(recoveringPlantId)
+      .first<{ next_check_at: number | null; paused_until: number | null }>();
+    expect(recoveringAfter?.next_check_at).toBe(recoveringNextCheck);
+    expect(recoveringAfter?.paused_until).toBe(pausedUntil);
+
+    const staleFicusJobAfter = await env.DB.prepare(
+      "SELECT status FROM proactive_jobs WHERE id = ?",
+    )
+      .bind(recoveringWaterJobId)
+      .first<{ status: string }>();
+    expect(staleFicusJobAfter?.status).toBe("completed");
+
+    // 3. Logging watering on healthy Monstera (base_check_interval_days = 9) via POST /v1/actions/log:
+    // advances next_check_at by 9 days AND marks pending water_check completed (keeping photo_followup pending!)
+    const waterRes = await app.fetch(
+      new Request("https://api.savia.test/v1/actions/log", {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${user.accessToken}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          plant_id: healthyPlantId,
+          action_type: "water",
+          amount_ml: 480,
+          source: "chat_chip",
+          performed_at: nowMs,
+        }),
+      }),
+      env,
+    );
+    expect(waterRes.status).toBe(201);
+    const waterJson = (await waterRes.json()) as {
+      action: { summary_1line: string };
+      audit_id: string;
+    };
+    expect(waterJson.action.summary_1line).toBe("Watered 16 fl oz");
+
+    const healthyAfter = await env.DB.prepare(
+      "SELECT last_watered_at, next_check_at FROM plants WHERE id = ?",
+    )
+      .bind(healthyPlantId)
+      .first<{ last_watered_at: number | null; next_check_at: number | null }>();
+    expect(healthyAfter?.last_watered_at).toBe(nowMs);
+    expect(healthyAfter?.next_check_at).toBe(nowMs + 9 * 86_400_000);
+
+    const waterJobAfter = await env.DB.prepare(
+      "SELECT status FROM proactive_jobs WHERE id = ?",
+    )
+      .bind(healthyWaterJobId)
+      .first<{ status: string }>();
+    const photoJobAfter = await env.DB.prepare(
+      "SELECT status FROM proactive_jobs WHERE id = ?",
+    )
+      .bind(healthyPhotoJobId)
+      .first<{ status: string }>();
+    expect(waterJobAfter?.status).toBe("completed");
+    expect(photoJobAfter?.status).toBe("pending");
+
+    // 4. Undo restores next_check_at back to NULL AND restores completed water_check job back to pending!
+    const undoRes = await app.fetch(
+      new Request(`https://api.savia.test/v1/tools/${waterJson.audit_id}/undo`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${user.accessToken}` },
+      }),
+      env,
+    );
+    expect(undoRes.status).toBe(200);
+    const waterJobRestored = await env.DB.prepare(
+      "SELECT status FROM proactive_jobs WHERE id = ?",
+    )
+      .bind(healthyWaterJobId)
+      .first<{ status: string }>();
+    expect(waterJobRestored?.status).toBe("pending");
+
+    // 5. Offline POST /v1/sync/push watering also advances next_check_at AND completes pending water_check!
+    const syncPerformedAt = nowMs + 60_000;
+    const syncPushRes = await app.fetch(
+      new Request("https://api.savia.test/v1/sync/push", {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${user.accessToken}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          care_actions: [
+            {
+              id: generateId("act"),
+              plant_id: healthyPlantId,
+              action_type: "water",
+              amount_ml: 480,
+              summary_1line: "Watered 16 fl oz",
+              source: "notification_action",
+              performed_at: syncPerformedAt,
+            },
+          ],
+        }),
+      }),
+      env,
+    );
+    expect(syncPushRes.status).toBe(200);
+
+    const healthyAfterSync = await env.DB.prepare(
+      "SELECT last_watered_at, next_check_at FROM plants WHERE id = ?",
+    )
+      .bind(healthyPlantId)
+      .first<{ last_watered_at: number | null; next_check_at: number | null }>();
+    const waterJobAfterSync = await env.DB.prepare(
+      "SELECT status FROM proactive_jobs WHERE id = ?",
+    )
+      .bind(healthyWaterJobId)
+      .first<{ status: string }>();
+    expect(healthyAfterSync?.last_watered_at).toBe(syncPerformedAt);
+    expect(healthyAfterSync?.next_check_at).toBe(syncPerformedAt + 9 * 86_400_000);
+    expect(waterJobAfterSync?.status).toBe("completed");
   });
 });

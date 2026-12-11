@@ -28,8 +28,10 @@ import {
   buildCompactionMergeSystemPrompt,
   buildExpertConsultSystemPrompt,
   buildPhotoCaptionSystemPrompt,
+  buildPhotoRetakeGuidance,
   buildProactiveTriageSystemPrompt,
   formatContextPackForPrompt,
+  type PhotoQuality,
 } from "./prompts";
 
 interface OpenAIChatCompletionResponse {
@@ -127,6 +129,7 @@ export class LiveOpenAIGateway implements LLMGateway {
       request.contextPack,
       request.userMessage,
       request.photoOcrText,
+      request.attachedPhotoNotes,
     );
 
     const userContent: Array<Record<string, unknown>> = [{ type: "text", text: userText }];
@@ -304,11 +307,20 @@ export class LiveOpenAIGateway implements LLMGateway {
     const inputTokens = payload.usage?.prompt_tokens ?? 650;
     const outputTokens = payload.usage?.completion_tokens ?? 210;
     const imageTokens = 255;
+    const photoQuality = deriveOpenAICaptionPhotoQuality(
+      altTextShort,
+      visualObservations.is_blurry_or_dark,
+      visualObservations.leaf_condition,
+      request.width,
+      request.height,
+    );
 
     return {
       provider: "openai",
       modelId,
       altTextShort,
+      photoQuality,
+      retakeGuidance: buildPhotoRetakeGuidance(request.language, photoQuality),
       visualObservations,
       suggestedCareProfile: profileValidated.success ? profileValidated.data : null,
       usage: {
@@ -555,6 +567,21 @@ export class LiveOpenAIGateway implements LLMGateway {
       },
     };
   }
+}
+
+function deriveOpenAICaptionPhotoQuality(
+  altTextShort: string,
+  isBlurryOrDark: boolean,
+  leafCondition: string,
+  width: number,
+  height: number,
+): PhotoQuality {
+  if (width < 120 || height < 120) return "blurry";
+  const text = `${altTextShort} ${leafCondition}`.toLowerCase();
+  if (/(?:too far|far away|distant|za daleko)/i.test(text)) return "too_far";
+  if (/(?:too dark|low-light|underexposed|very dark|za ciemne|ciemne)/i.test(text)) return "dark";
+  if (isBlurryOrDark || /(?:blurry|out of focus|rozmazan)/i.test(text)) return "blurry";
+  return "clear";
 }
 
 function parseObjectSafely(raw: string): Record<string, unknown> {

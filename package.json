@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "eval:unit": "vitest run evals/graders/deterministic.test.ts evals/graders/live_harness_audit.test.ts",
+    "eval:unit": "vitest run evals/graders/deterministic.test.ts evals/graders/live_harness_audit.test.ts evals/graders/persona_fixes.test.ts",
     "eval:chaos": "vitest run evals/chaos/durable_chaos.test.ts",
     "eval:compaction": "vitest run evals/compaction/compaction_replay.test.ts",
     "eval:smoke": "tsx evals/runner.ts --dataset smoke",

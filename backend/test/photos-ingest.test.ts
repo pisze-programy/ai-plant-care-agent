@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
 import {
+  TEST_FORBIDDEN_JARGON,
   createTestAIController,
   makeJpegBytes,
   resetBackendState,
@@ -292,5 +293,96 @@ describe("Photo Ingestion, JPEG Magic-Byte & Size Limits, Deduplication, and R2 
     );
     expect(burstRes.status).toBe(429);
     expect(Number(burstRes.headers.get("retry-after"))).toBeGreaterThan(0);
+  });
+
+  it("returns photo_quality and localized retake_guidance for blurry/dark chat uploads (trigger_onboarding=false) and passes metadata to runAgentTurn", async () => {
+    const ai = createTestAIController();
+    const app = createApp(ai.service);
+    const user = await signInTestUser(app, env, {
+      appleSub: "blurry_chat_user",
+      preferredLanguage: "pl",
+    });
+    const { plantId } = await seedRoomAndPlant(env.DB, user.userId);
+
+    // 1. Upload blurry chat attachment with trigger_onboarding=false
+    ai.nextPhotoQuality = "blurry";
+    const blurryBytes = makeJpegBytes(1900);
+    blurryBytes[12] = 0x42;
+    const form = new FormData();
+    form.append("full", new File([blurryBytes], "chat.jpg", { type: "image/jpeg" }));
+    form.append("thumb", new File([makeJpegBytes(400)], "t.jpg", { type: "image/jpeg" }));
+    form.append("kind", "chat_attachment");
+    form.append("plant_id", plantId);
+    form.append("trigger_onboarding", "false");
+
+    const ingestRes = await app.fetch(
+      new Request("https://api.savia.test/v1/photos/ingest", {
+        method: "POST",
+        headers: { authorization: `Bearer ${user.accessToken}` },
+        body: form,
+      }),
+      env,
+    );
+    expect(ingestRes.status).toBe(201);
+    const ingestJson = (await ingestRes.json()) as {
+      photo_id: string;
+      photo_quality: string;
+      retake_guidance: string | null;
+      onboarding: unknown;
+    };
+    expect(ingestJson.photo_quality).toBe("blurry");
+    expect(ingestJson.onboarding).toBeNull();
+    expect(ingestJson.retake_guidance).toBeTruthy();
+    expect(ingestJson.retake_guidance?.match(TEST_FORBIDDEN_JARGON)).toBeNull();
+
+    // 2. Deduplicated retry of the same blurry chat photo STILL preserves photo_quality & retake_guidance
+    const dupForm = new FormData();
+    dupForm.append("full", new File([blurryBytes], "chat.jpg", { type: "image/jpeg" }));
+    dupForm.append("thumb", new File([makeJpegBytes(400)], "t.jpg", { type: "image/jpeg" }));
+    dupForm.append("kind", "chat_attachment");
+    dupForm.append("trigger_onboarding", "false");
+    const dupRes = await app.fetch(
+      new Request("https://api.savia.test/v1/photos/ingest", {
+        method: "POST",
+        headers: { authorization: `Bearer ${user.accessToken}` },
+        body: dupForm,
+      }),
+      env,
+    );
+    expect(dupRes.status).toBe(200);
+    const dupJson = (await dupRes.json()) as {
+      deduplicated: boolean;
+      photo_quality: string;
+      retake_guidance: string | null;
+    };
+    expect(dupJson.deduplicated).toBe(true);
+    expect(dupJson.photo_quality).toBe("blurry");
+    expect(dupJson.retake_guidance).toBeTruthy();
+
+    // 3. Attach that photo to POST /v1/chat/turn -> runAgentTurn receives attachedPhotoMetadata
+    const chatRes = await app.fetch(
+      new Request("https://api.savia.test/v1/chat/turn", {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${user.accessToken}`,
+          "content-type": "application/json",
+          "idempotency-key": `blurry-chat-${crypto.randomUUID()}`,
+        },
+        body: JSON.stringify({
+          plant_id: plantId,
+          message: "Co się dzieje z tymi liśćmi?",
+          attached_photo_ids: [ingestJson.photo_id],
+        }),
+      }),
+      env,
+    );
+    expect(chatRes.status).toBe(200);
+    expect(ai.turnCalls[0]?.attachedPhotoMetadata).toHaveLength(1);
+    expect(ai.turnCalls[0]?.attachedPhotoMetadata?.[0]?.photoId).toBe(
+      ingestJson.photo_id,
+    );
+    expect(ai.turnCalls[0]?.attachedPhotoMetadata?.[0]?.photoQuality).toBe(
+      "blurry",
+    );
   });
 });

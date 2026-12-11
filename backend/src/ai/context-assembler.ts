@@ -14,6 +14,17 @@ import {
   type UserRow,
 } from "../types";
 import { estimateTextTokens } from "./gateway";
+import { calculateBotanicalCareGuidance, type PhotoQuality } from "./prompts";
+
+export interface AttachedPhotoContext {
+  photoId: string;
+  r2FullKey: string;
+  altTextShort: string;
+  visualObservationsJson: string;
+  photoQuality: PhotoQuality;
+  width: number;
+  height: number;
+}
 
 export interface AssembledContextResult {
   contextPack: SaviaAgentContextPack;
@@ -24,12 +35,50 @@ export interface AssembledContextResult {
   uncompactedMessageCount: number;
   latestMessageSeq: number;
   threadRow: AIThreadRow | null;
+  hasExplicitCareProfile: boolean;
+  attachedPhotoDetails: AttachedPhotoContext[];
+}
+
+export function inferPhotoQualityFromMetadata(
+  altTextShort: string,
+  visualObservationsJson: string,
+  width?: number,
+  height?: number,
+): PhotoQuality {
+  if (width !== undefined && height !== undefined && (width < 120 || height < 120)) {
+    return "blurry";
+  }
+  const obs = parseJsonObject(visualObservationsJson);
+  const explicitQuality = obs?.["photo_quality"];
+  if (
+    explicitQuality === "clear" ||
+    explicitQuality === "blurry" ||
+    explicitQuality === "dark" ||
+    explicitQuality === "too_far"
+  ) {
+    return explicitQuality;
+  }
+  const combined = `${altTextShort} ${typeof obs?.["leaf_condition"] === "string" ? obs["leaf_condition"] : ""}`.toLowerCase();
+  if (/(?:too far|far away|distant|za daleko|zbyt daleko)/i.test(combined)) {
+    return "too_far";
+  }
+  if (/(?:too dark|low-light|underexposed|very dark|ciemne|za ciemne|niedoświetlon)/i.test(combined)) {
+    return "dark";
+  }
+  if (
+    obs?.["is_blurry_or_dark"] === true ||
+    /(?:blurry|out of focus|unfocused|motion blur|rozmazan|nieostr)/i.test(combined)
+  ) {
+    return "blurry";
+  }
+  return "clear";
 }
 
 /**
  * Assemble a compact Zero-Image-Replay Context Pack (`1,200` to `2,450` tokens)
  * using batched D1 queries (stays well below the 50 queries/req Cloudflare Free Tier cap).
  * Historical raw photo bytes are NEVER included here — only `photo_alt_index` stubs.
+ * Metadata for newly attached `attachedPhotoIds` (current turn only) is loaded separately.
  */
 export async function assembleContextPack(params: {
   db: D1Database;
@@ -37,6 +86,7 @@ export async function assembleContextPack(params: {
   threadId: string;
   plantId: string | null;
   roomId: string | null;
+  attachedPhotoIds?: string[];
   nowMs: number;
 }): Promise<AssembledContextResult> {
   const { db, user, threadId, nowMs } = params;
@@ -65,27 +115,20 @@ export async function assembleContextPack(params: {
           .bind(user.id),
   ]);
 
-  const threadRow = ((threadRes?.results?.[0] ?? null) as AIThreadRow | null);
-  const plantRow = ((directPlantRes?.results?.[0] ?? null) as PlantRow | null);
-  let roomRow = ((directRoomRes?.results?.[0] ?? null) as RoomRow | null);
+  const threadRow = (threadRes?.results?.[0] ?? null) as AIThreadRow | null;
+  const plantRow = (directPlantRes?.results?.[0] ?? null) as PlantRow | null;
+  let roomRow = (directRoomRes?.results?.[0] ?? null) as RoomRow | null;
 
   const effectivePlantId = plantRow?.id ?? params.plantId ?? threadRow?.plant_id ?? "plt_unknown";
-  const effectiveRoomId = plantRow?.room_id ?? roomRow?.id ?? params.roomId ?? threadRow?.room_id ?? "room_default";
+  const effectiveRoomId =
+    plantRow?.room_id ?? roomRow?.id ?? params.roomId ?? threadRow?.room_id ?? "room_default";
 
-  // Batch-read room (if plant belongs to another room), sibling plants, compact actions,
-  // pending proactive jobs, photo alt-text stubs, hot window messages, and uncompacted count.
+  // Batch-read room, sibling plants, compact actions, pending proactive jobs, photo alt-text stubs,
+  // hot window messages, uncompacted count, and any current-turn attached photos.
   const lastCompactedSeq = threadRow?.last_compacted_seq ?? 0;
+  const currentTurnPhotoIds = (params.attachedPhotoIds ?? []).slice(0, 4);
 
-  const [
-    plantRoomRes,
-    siblingsRes,
-    actionsRes,
-    jobsRes,
-    photosRes,
-    roomPlacementPhotoRes,
-    hotMessagesRes,
-    uncompactedCountRes,
-  ] = await db.batch([
+  const batchQueries: D1PreparedStatement[] = [
     db
       .prepare(`SELECT * FROM rooms WHERE id = ? AND user_id = ? AND deleted_at IS NULL`)
       .bind(effectiveRoomId, user.id),
@@ -144,14 +187,53 @@ export async function assembleContextPack(params: {
          WHERE thread_id = ? AND user_id = ? AND seq > ?`,
       )
       .bind(threadId, user.id, lastCompactedSeq),
-  ]);
+  ];
 
-  const fetchedRoom = ((plantRoomRes?.results?.[0] ?? null) as RoomRow | null);
+  for (const photoId of currentTurnPhotoIds) {
+    batchQueries.push(
+      db
+        .prepare(
+          `SELECT id, r2_full_key, alt_text_short, visual_observations_json, width, height
+           FROM photos WHERE id = ? AND user_id = ? AND deleted_at IS NULL LIMIT 1`,
+        )
+        .bind(photoId, user.id),
+    );
+  }
+
+  const batchResults = await db.batch(batchQueries);
+  const [
+    plantRoomRes,
+    siblingsRes,
+    actionsRes,
+    jobsRes,
+    photosRes,
+    roomPlacementPhotoRes,
+    hotMessagesRes,
+    uncompactedCountRes,
+    ...attachedPhotoResList
+  ] = batchResults;
+
+  const fetchedRoom = (plantRoomRes?.results?.[0] ?? null) as RoomRow | null;
   if (fetchedRoom) {
     roomRow = fetchedRoom;
   }
 
   const careProfile = parseBotanicalCareProfile(plantRow?.care_profile_json ?? "{}");
+  const hasExplicitCareProfile = careProfile !== null;
+
+  // When care_profile_json is empty ('{}'), compute genuine botanical interval instead of hardcoded 7 days!
+  const inferredGuidance = !careProfile
+    ? calculateBotanicalCareGuidance(
+        plantRow?.species_scientific || plantRow?.species_common || plantRow?.nickname || "",
+        {
+          pot_diameter_cm: plantRow?.pot_size_cm ?? null,
+          pot_material: parsePotMaterial(plantRow?.pot_type ?? null),
+          soil_mix: plantRow?.soil_type ?? "",
+          microclimate_notes: roomRow?.light_notes ?? "",
+        },
+      )
+    : null;
+
   const siblingRows = (siblingsRes?.results ?? []) as Array<{
     id: string;
     species_common: string | null;
@@ -181,7 +263,30 @@ export async function assembleContextPack(params: {
     max_seq: number;
   };
 
-  const clinicalMemory = parseClinicalMemory(threadRow?.clinical_memory_json ?? null);
+  const attachedPhotoDetails: AttachedPhotoContext[] = [];
+  for (const res of attachedPhotoResList) {
+    const row = (res?.results?.[0] ?? null) as Pick<
+      PhotoRow,
+      "id" | "r2_full_key" | "alt_text_short" | "visual_observations_json" | "width" | "height"
+    > | null;
+    if (!row) continue;
+    attachedPhotoDetails.push({
+      photoId: row.id,
+      r2FullKey: row.r2_full_key,
+      altTextShort: row.alt_text_short,
+      visualObservationsJson: row.visual_observations_json,
+      photoQuality: inferPhotoQualityFromMetadata(
+        row.alt_text_short,
+        row.visual_observations_json,
+        row.width,
+        row.height,
+      ),
+      width: row.width,
+      height: row.height,
+    });
+  }
+
+  const clinicalMemory = parseJsonObject(threadRow?.clinical_memory_json ?? null);
 
   const rawPack: SaviaAgentContextPack = {
     schema_version: "2.0.0",
@@ -196,8 +301,12 @@ export async function assembleContextPack(params: {
       pot_type: careProfile?.pot_material ?? plantRow?.pot_type ?? "plastic",
       pot_size_cm: careProfile?.pot_diameter_cm ?? plantRow?.pot_size_cm ?? null,
       soil_type: careProfile?.soil_mix ?? plantRow?.soil_type ?? "universal houseplant mix",
-      watering_guidance_ml: careProfile?.water_volume_ml ?? null,
-      check_interval_days: careProfile?.base_check_interval_days ?? 7,
+      watering_guidance_ml:
+        careProfile !== null
+          ? careProfile.water_volume_ml
+          : (inferredGuidance?.waterVolumeMl ?? null),
+      check_interval_days:
+        careProfile?.base_check_interval_days ?? inferredGuidance?.checkIntervalDays ?? 9,
       ...(careProfile ? { care_profile: careProfile } : {}),
     },
     room_context: {
@@ -246,7 +355,12 @@ export async function assembleContextPack(params: {
   const contextPack = SaviaAgentContextPackSchema.parse(rawPack);
   const contextPackJson = JSON.stringify(contextPack);
   const estimatedTextTokens = estimateTextTokens(contextPackJson);
-  const imageTokensSaved = contextPack.photo_alt_index.length * 560;
+  // Count only historical photos NOT loaded in the current turn as Zero-Image-Replay savings
+  const attachedSet = new Set(currentTurnPhotoIds);
+  const historicalStubCount = contextPack.photo_alt_index.filter(
+    (p) => !attachedSet.has(p.photo_id),
+  ).length;
+  const imageTokensSaved = historicalStubCount * 560;
 
   return {
     contextPack,
@@ -256,7 +370,25 @@ export async function assembleContextPack(params: {
     uncompactedMessageCount: countMeta.cnt ?? 0,
     latestMessageSeq: countMeta.max_seq ?? 0,
     threadRow,
+    hasExplicitCareProfile,
+    attachedPhotoDetails,
   };
+}
+
+function parsePotMaterial(
+  raw: string | null,
+): BotanicalCareProfile["pot_material"] | undefined {
+  if (
+    raw === "terracotta" ||
+    raw === "ceramic_glazed" ||
+    raw === "plastic" ||
+    raw === "self_watering" ||
+    raw === "cachepot" ||
+    raw === "other"
+  ) {
+    return raw;
+  }
+  return undefined;
 }
 
 function parseBotanicalCareProfile(rawJson: string): BotanicalCareProfile | null {
@@ -269,7 +401,7 @@ function parseBotanicalCareProfile(rawJson: string): BotanicalCareProfile | null
   }
 }
 
-function parseClinicalMemory(rawJson: string | null): Record<string, unknown> | null {
+function parseJsonObject(rawJson: string | null): Record<string, unknown> | null {
   if (!rawJson) return null;
   try {
     const parsed: unknown = JSON.parse(rawJson);

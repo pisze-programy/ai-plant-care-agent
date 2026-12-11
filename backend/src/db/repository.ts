@@ -1,3 +1,4 @@
+import type { PhotoQuality } from "../ai/contracts";
 import { generateId } from "../auth/crypto";
 import {
   AppError,
@@ -10,9 +11,139 @@ import {
   type RoomRow,
   type ToolAuditLogRow,
   type UserRow,
+  type VisualObservations,
 } from "../types";
 
 export const MAX_R2_DELETE_SUBREQUESTS_PER_HTTP = 40;
+const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+const DEFAULT_WATER_CHECK_INTERVAL_DAYS = 7;
+
+export function derivePhotoQualityFromObservations(
+  visualObservations: Partial<VisualObservations> | Record<string, unknown> | null,
+  altTextShort: string,
+  explicitQuality?: PhotoQuality,
+): PhotoQuality {
+  if (
+    explicitQuality === "clear" ||
+    explicitQuality === "blurry" ||
+    explicitQuality === "dark" ||
+    explicitQuality === "too_far"
+  ) {
+    return explicitQuality;
+  }
+
+  const rawExplicit =
+    visualObservations &&
+    typeof (visualObservations as Record<string, unknown>)["photo_quality"] === "string"
+      ? ((visualObservations as Record<string, unknown>)["photo_quality"] as string)
+      : null;
+  if (
+    rawExplicit === "clear" ||
+    rawExplicit === "blurry" ||
+    rawExplicit === "dark" ||
+    rawExplicit === "too_far"
+  ) {
+    return rawExplicit;
+  }
+
+  const isBlurryOrDark =
+    visualObservations !== null &&
+    Boolean((visualObservations as Record<string, unknown>)["is_blurry_or_dark"]);
+  const leafCond =
+    visualObservations &&
+    typeof (visualObservations as Record<string, unknown>)["leaf_condition"] === "string"
+      ? ((visualObservations as Record<string, unknown>)["leaf_condition"] as string)
+      : "";
+  const combinedText = `${altTextShort} ${leafCond}`.toLowerCase();
+
+  if (!isBlurryOrDark) {
+    if (/(?:too\s+far|very\s+distant|za\s+dalek)/i.test(combinedText)) {
+      return "too_far";
+    }
+    return "clear";
+  }
+
+  if (/(?:too\s+far|distant|dalek)/i.test(combinedText)) {
+    return "too_far";
+  }
+  if (
+    /(?:\bdark\b|underexposed|dim\s+light|low\s+light|shadow|ciemne|za\s+ciemn)/i.test(
+      combinedText,
+    ) &&
+    !/(?:blur|out\s+of\s+focus|rozmaz)/i.test(combinedText)
+  ) {
+    return "dark";
+  }
+  return "blurry";
+}
+
+export function buildLocalizedRetakeGuidance(
+  lang: PreferredLanguage,
+  quality: PhotoQuality,
+): string | null {
+  switch (quality) {
+    case "clear":
+      return null;
+    case "dark":
+      return consumerMessage(lang, {
+        en: "That photo is a little dark — try moving closer to natural light and taking another shot.",
+        pl: "Zdjęcie jest nieco za ciemne — podejdź bliżej naturalnego światła i zrób kolejne ujęcie.",
+      });
+    case "too_far":
+      return consumerMessage(lang, {
+        en: "That photo is a little far away — try a closer shot of the leaves and pot.",
+        pl: "Zdjęcie jest zrobione zbyt daleko — zrób bliższe ujęcie liści i doniczki.",
+      });
+    case "blurry":
+      return consumerMessage(lang, {
+        en: "That photo is a little blurry — try a closer shot in brighter light.",
+        pl: "Zdjęcie jest lekko rozmazane — zrób bliższe ujęcie w jaśniejszym świetle.",
+      });
+  }
+}
+
+/**
+ * Computes the next scheduled check timestamp after a watering action.
+ * - Healthy, unpaused plants advance by `care_profile.base_check_interval_days` (default 7d).
+ * - Paused or recovering plants preserve their existing `next_check_at` and paused schedule
+ *   so Smart Silence and active recovery plans are never overwritten by a routine water log.
+ */
+export function computeNextCheckAfterWatering(
+  plant: Pick<
+    PlantRow,
+    "health_status" | "care_profile_json" | "paused_until" | "next_check_at"
+  >,
+  performedAtMs: number,
+): number | null {
+  const isPaused =
+    plant.paused_until !== null && plant.paused_until > performedAtMs;
+  const parsedProfile = safeParseJsonObject(plant.care_profile_json);
+
+  const isRecoveringHealth =
+    plant.health_status === "watch" || plant.health_status === "urgent";
+  const isRecoveringProfile =
+    parsedProfile !== null &&
+    (parsedProfile["growth_stage"] === "recovering" ||
+      (parsedProfile["active_recovery_plan"] !== null &&
+        parsedProfile["active_recovery_plan"] !== undefined) ||
+      ("water_volume_ml" in parsedProfile &&
+        parsedProfile["water_volume_ml"] === null));
+
+  if (isPaused || isRecoveringHealth || isRecoveringProfile) {
+    return plant.next_check_at;
+  }
+
+  const rawInterval = parsedProfile?.["base_check_interval_days"];
+  const intervalDays =
+    typeof rawInterval === "number" &&
+    Number.isFinite(rawInterval) &&
+    rawInterval >= 1 &&
+    rawInterval <= 90
+      ? Math.round(rawInterval)
+      : DEFAULT_WATER_CHECK_INTERVAL_DAYS;
+
+  return performedAtMs + intervalDays * ONE_DAY_MS;
+}
 
 export interface SanitizedUser {
   id: string;
@@ -451,6 +582,21 @@ export async function applyAuditUndo(
                   userId,
                 ),
             );
+          }
+        }
+
+        const completedJobIds = before["completed_water_check_job_ids"];
+        if (Array.isArray(completedJobIds)) {
+          for (const rawJobId of completedJobIds) {
+            if (typeof rawJobId === "string" && rawJobId.length > 0) {
+              statements.push(
+                db
+                  .prepare(
+                    "UPDATE proactive_jobs SET status = 'pending', updated_at = ? WHERE id = ? AND user_id = ? AND status = 'completed'",
+                  )
+                  .bind(nowMs, rawJobId, userId),
+              );
+            }
           }
         }
       }

@@ -1,6 +1,9 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import type { SaviaAIService } from "../ai/contracts";
+import type {
+  AttachedPhotoMetadata,
+  SaviaAIService,
+} from "../ai/contracts";
 import { generateId } from "../auth/crypto";
 import {
   getAuthenticatedUser,
@@ -9,6 +12,8 @@ import {
 } from "../auth/middleware";
 import {
   applyAuditUndo,
+  computeNextCheckAfterWatering,
+  derivePhotoQualityFromObservations,
   findOrCreateThreadForPlant,
   findOrCreateThreadForRoom,
 } from "../db/repository";
@@ -69,8 +74,11 @@ function formatWaterAmount(
   unit: MeasurementUnit,
 ): string {
   if (unit === "imperial") {
+    if (amountMl <= 0) {
+      return "0 fl oz";
+    }
     const flOz = Math.max(1, Math.round(amountMl / 29.5735));
-    return `${flOz} oz`;
+    return `${flOz} fl oz`;
   }
   return `${amountMl} ml`;
 }
@@ -294,13 +302,18 @@ export function createChatAndCareRoutes(
       );
     }
 
-    // Verify ownership of any attached photos
+    // Verify ownership of any attached photos and load quality / visual metadata for the AI harness
+    const attachedPhotoMetadata: AttachedPhotoMetadata[] = [];
     for (const photoId of body.attached_photo_ids) {
       const photo = await c.env.DB.prepare(
-        "SELECT id FROM photos WHERE id = ? AND user_id = ? AND deleted_at IS NULL LIMIT 1",
+        "SELECT id, alt_text_short, visual_observations_json FROM photos WHERE id = ? AND user_id = ? AND deleted_at IS NULL LIMIT 1",
       )
         .bind(photoId, user.id)
-        .first<{ id: string }>();
+        .first<{
+          id: string;
+          alt_text_short: string;
+          visual_observations_json: string;
+        }>();
       if (!photo) {
         throw new AppError({
           status: 404,
@@ -311,6 +324,19 @@ export function createChatAndCareRoutes(
           }),
         });
       }
+      const parsedObs = safeParseJson<Record<string, unknown> | null>(
+        photo.visual_observations_json,
+        null,
+      );
+      attachedPhotoMetadata.push({
+        photoId: photo.id,
+        photoQuality: derivePhotoQualityFromObservations(
+          parsedObs,
+          photo.alt_text_short,
+        ),
+        altTextShort: photo.alt_text_short,
+        visualObservationsJson: photo.visual_observations_json,
+      });
     }
 
     // 3. Evaluate ironclad burst, daily quota, owner 250 cap, and USD budget circuit breakers
@@ -371,6 +397,7 @@ export function createChatAndCareRoutes(
         roomId: resolvedRoomId,
         userMessage: body.message,
         attachedPhotoIds: body.attached_photo_ids,
+        attachedPhotoMetadata,
         flags,
         degradedToTier1: breaker.degradedToTier1,
         nowMs,
@@ -576,9 +603,25 @@ export function createChatAndCareRoutes(
     const detailsJson = JSON.stringify(body.details_json ?? {});
     const auditId = generateId("aud");
 
+    let completedWaterCheckJobIds: string[] = [];
+    if (body.action_type === "water") {
+      const pendingWaterJobsRes = await c.env.DB.prepare(
+        `SELECT id FROM proactive_jobs
+         WHERE user_id = ? AND plant_id = ? AND job_type = 'water_check' AND status = 'pending'`,
+      )
+        .bind(user.id, plant.id)
+        .all<{ id: string }>();
+      completedWaterCheckJobIds = (pendingWaterJobsRes.results ?? []).map(
+        (j) => j.id,
+      );
+    }
+
     const beforeSnapshot = {
       plant_last_watered_at: plant.last_watered_at,
       plant_next_check_at: plant.next_check_at,
+      ...(completedWaterCheckJobIds.length > 0
+        ? { completed_water_check_job_ids: completedWaterCheckJobIds }
+        : {}),
     };
 
     const statements: D1PreparedStatement[] = [
@@ -624,11 +667,20 @@ export function createChatAndCareRoutes(
     ];
 
     if (body.action_type === "water") {
+      const nextCheckAt = computeNextCheckAfterWatering(plant, performedAt);
       statements.push(
         c.env.DB.prepare(
-          "UPDATE plants SET last_watered_at = ?, updated_at = ? WHERE id = ? AND user_id = ?",
-        ).bind(performedAt, nowMs, plant.id, user.id),
+          "UPDATE plants SET last_watered_at = ?, next_check_at = ?, updated_at = ? WHERE id = ? AND user_id = ?",
+        ).bind(performedAt, nextCheckAt, nowMs, plant.id, user.id),
       );
+      if (completedWaterCheckJobIds.length > 0) {
+        statements.push(
+          c.env.DB.prepare(
+            `UPDATE proactive_jobs SET status = 'completed', locked_at = NULL, updated_at = ?
+             WHERE user_id = ? AND plant_id = ? AND job_type = 'water_check' AND status = 'pending'`,
+          ).bind(nowMs, user.id, plant.id),
+        );
+      }
     }
 
     try {
@@ -836,6 +888,7 @@ export function createChatAndCareRoutes(
         plant_name: plantNameById.get(j.plant_id) ?? null,
         job_type: j.job_type,
         due_at: j.due_at,
+        prompt_goal: j.prompt_goal,
         status: j.status,
       })),
     });

@@ -79,6 +79,7 @@ export interface TestAIController {
   captionCalls: PhotoCaptionInput[];
   triageCalls: ProactiveTriageInput[];
   nextTurnCostUsd: number;
+  nextPhotoQuality: "clear" | "blurry" | "dark" | "too_far";
   smartSilence: boolean;
   failNextTriage: boolean;
   rescheduleOffsetMs: number | null;
@@ -90,6 +91,7 @@ export function createTestAIController(): TestAIController {
     captionCalls: [],
     triageCalls: [],
     nextTurnCostUsd: 0.001,
+    nextPhotoQuality: "clear",
     smartSilence: false,
     failNextTriage: false,
     rescheduleOffsetMs: null,
@@ -142,21 +144,44 @@ export function createTestAIController(): TestAIController {
         input: PhotoCaptionInput,
       ): Promise<PhotoCaptionOutput> {
         controller.captionCalls.push(input);
-        return {
-          altTextShort:
+        const quality = controller.nextPhotoQuality;
+        const isBlurryOrDark = quality !== "clear";
+        const isPl = input.user.preferred_language === "pl";
+        const altTextByQuality: Record<typeof quality, string> = {
+          clear:
             "Healthy Monstera deliciosa in a terracotta pot near bright window light",
+          blurry: "Out of focus blurry plant photo in dim room",
+          dark: "Very dark underexposed photo of potted foliage",
+          too_far: "Photo taken too far away from potted plant across room",
+        };
+        const guidanceByQuality: Record<typeof quality, string | null> = {
+          clear: null,
+          blurry: isPl
+            ? "Zdjęcie jest lekko rozmazane — zrób bliższe ujęcie w jaśniejszym świetle."
+            : "That photo is a little blurry — try a closer shot in brighter light.",
+          dark: isPl
+            ? "Zdjęcie jest nieco za ciemne — podejdź bliżej naturalnego światła i zrób kolejne ujęcie."
+            : "That photo is a little dark — try moving closer to natural light and taking another shot.",
+          too_far: isPl
+            ? "Zdjęcie jest zrobione zbyt daleko — zrób bliższe ujęcie liści i doniczki."
+            : "That photo is a little far away — try a closer shot of the leaves and pot.",
+        };
+        return {
+          altTextShort: altTextByQuality[quality],
           visualObservations: {
-            species_common: "Swiss Cheese Plant",
-            species_scientific: "Monstera deliciosa",
-            confidence: 0.92,
-            is_blurry_or_dark: false,
-            leaf_condition: "Glossy green fenestrated leaves",
-            soil_surface: "Slightly dry chunky bark mix",
+            species_common: isBlurryOrDark ? null : "Swiss Cheese Plant",
+            species_scientific: isBlurryOrDark ? null : "Monstera deliciosa",
+            confidence: isBlurryOrDark ? 0.35 : 0.92,
+            is_blurry_or_dark: isBlurryOrDark,
+            leaf_condition: isBlurryOrDark
+              ? altTextByQuality[quality]
+              : "Glossy green fenestrated leaves",
+            soil_surface: isBlurryOrDark ? null : "Slightly dry chunky bark mix",
             pests_or_spots_detected: false,
-            estimated_pot_material: "terracotta",
-            estimated_pot_diameter_cm: 22,
-            estimated_canopy_size: "large",
-            has_visible_drainage: true,
+            estimated_pot_material: isBlurryOrDark ? null : "terracotta",
+            estimated_pot_diameter_cm: isBlurryOrDark ? null : 22,
+            estimated_canopy_size: isBlurryOrDark ? null : "large",
+            has_visible_drainage: isBlurryOrDark ? null : true,
           },
           captionModel: "gemini-3.1-flash-lite",
           provider: "gemini",
@@ -164,19 +189,22 @@ export function createTestAIController(): TestAIController {
           outputTokens: 140,
           imageTokens: 258,
           estimatedCostUsd: 0.0005,
+          photoQuality: quality,
+          retakeGuidance: guidanceByQuality[quality],
           onboarding: input.triggerOnboarding
             ? {
-                status: "auto_created",
-                confidence: 0.92,
-                plantId: input.plantId,
+                status: isBlurryOrDark ? "needs_retake" : "auto_created",
+                confidence: isBlurryOrDark ? 0.35 : 0.92,
+                plantId: isBlurryOrDark ? null : input.plantId,
                 threadId: null,
                 auditId: null,
                 proactiveJobId: null,
-                suggestedNickname: "Living Room Monstera",
-                speciesCommon: "Swiss Cheese Plant",
-                speciesScientific: "Monstera deliciosa",
+                suggestedNickname: isBlurryOrDark ? null : "Living Room Monstera",
+                speciesCommon: isBlurryOrDark ? null : "Swiss Cheese Plant",
+                speciesScientific: isBlurryOrDark ? null : "Monstera deliciosa",
                 careProfile: null,
-                consumerMessage: "Saved your Swiss Cheese Plant!",
+                consumerMessage:
+                  guidanceByQuality[quality] ?? "Saved your Swiss Cheese Plant!",
                 clarificationChips: [],
               }
             : null,

@@ -26,7 +26,7 @@ Run `./scripts/check-secrets.sh` before every commit to verify zero leaked crede
 | Sign in with Apple | `MockSIWAVerifier` | `LiveAppleSIWAVerifier` | `AUTH_VERIFIER_MODE=live` | `JWT_SIGNING_KEY`, `TOKEN_ENC_KEY`, `APPLE_PRIVATE_KEY_P8` |
 | Direct APNs Push | `MockAPNsClient` | `LiveAPNsClient` | `APNS_MODE=live` | `APNS_KEY_P8` |
 | StoreKit 2 JWS | `MockStoreKitVerifier` | `LiveStoreKitJWSVerifier` | `STOREKIT_VERIFIER_MODE=live` | None required for local JWS chain (optional Server API `.p8`) |
-| iOS Cloud API | `MockAPIClient` (local mode) | `LiveAPIClient` (Worker URL) | `SAVIA_API_MODE=live` | None in iOS binary (JWT lives in Keychain via `Valet`) |
+| iOS Cloud API | `MockAPIClient` (local mode) | `LiveAPIClient` (Worker URL) | `SAVIA_API_MODE=live` | None in iOS binary (JWT lives in Keychain via ~~`Valet`~~ -> `KeychainTokenStore` using Apple Security framework) |
 
 ---
 
@@ -98,14 +98,15 @@ wrangler secret put APPLE_PRIVATE_KEY_P8
 ### 4.3 Swap Procedure
 
 1. Enable Sign in with Apple for your App ID inside the Apple Developer portal.
-2. Create a Sign in with Apple `.p8` key and record its Key ID and Team ID.
-3. Generate a 32-byte random base64 secret for `JWT_SIGNING_KEY`.
-4. Generate a 32-byte random base64 AES-256-GCM key for `TOKEN_ENC_KEY`.
-5. Upload `JWT_SIGNING_KEY`, `TOKEN_ENC_KEY`, and `APPLE_PRIVATE_KEY_P8` with `wrangler secret put`.
-6. Set `AUTH_VERIFIER_MODE = "live"`, `APPLE_BUNDLE_ID`, `APPLE_TEAM_ID`, and `APPLE_KEY_ID` in `backend/wrangler.toml`.
-7. Deploy the Worker and sign in on a physical iOS device via Sign in with Apple.
-8. Verify `POST /v1/auth/apple` caches `apple:jwks` in Workers KV and stores an encrypted refresh token.
-9. Test `DELETE /v1/account` on a throwaway account to confirm HTTP `200` from Apple `/auth/revoke`.
+2. Enable `com.apple.developer.applesignin` inside `ios/SaviaApp/Savia.entitlements`.
+3. Create a Sign in with Apple `.p8` key and record its Key ID and Team ID.
+4. Generate a 32-byte random base64 secret for `JWT_SIGNING_KEY`.
+5. Generate a 32-byte random base64 AES-256-GCM key for `TOKEN_ENC_KEY`.
+6. Upload `JWT_SIGNING_KEY`, `TOKEN_ENC_KEY`, and `APPLE_PRIVATE_KEY_P8` with `wrangler secret put`.
+7. Set `AUTH_VERIFIER_MODE = "live"`, `APPLE_BUNDLE_ID`, `APPLE_TEAM_ID`, and `APPLE_KEY_ID` in `backend/wrangler.toml`.
+8. Deploy the Worker and sign in on a physical iOS device via Sign in with Apple.
+9. Verify `POST /v1/auth/apple` caches `apple:jwks` in Workers KV and stores an encrypted refresh token.
+10. Test `DELETE /v1/account` on a throwaway account to confirm HTTP `200` from Apple `/auth/revoke`.
 
 ---
 
@@ -203,17 +204,19 @@ wrangler secret put APPLE_APP_STORE_PRIVATE_KEY_P8
 Configure these keys in `ios/Config/Debug.xcconfig` and `ios/Config/Release.xcconfig`:
 
 - `SAVIA_API_MODE = mock` (default in Debug) or `live` (required in Release)
-- `SAVIA_API_BASE_URL = https://api.savia.app` (or your `*.workers.dev` staging URL)
+- `SAVIA_API_BASE_URL = https:/$()/api.savia.app` (~~`https://api.savia.app`~~ -> `https:/$()/api.savia.app` or your `*.workers.dev` staging URL)
+
+Escape `//` as `/$()/` in Xcode `.xcconfig` files so Xcode does not parse `//` as a comment.
 
 Never embed LLM API keys, Cloudflare tokens, or `.p8` keys inside the iOS app bundle.
 
 ### 7.3 Swap Procedure
 
 1. Provision Cloudflare D1, private R2 bucket, and Workers KV namespace with `wrangler`.
-2. Apply all SQL migrations to remote D1 with `wrangler d1 migrations apply savia-prod --remote`.
+2. Apply all SQL migrations to remote D1 with `wrangler d1 migrations apply savia-db --remote` (~~`savia-prod`~~ -> `savia-db`).
 3. Upload `TRACE_HASH_SALT` with `wrangler secret put TRACE_HASH_SALT` for anonymized trace hashing.
 4. Deploy the Worker and verify `GET https://<worker-host>/v1/flags` returns HTTP `200`.
-5. Set `SAVIA_API_MODE = live` and `SAVIA_API_BASE_URL = https://<worker-host>` in `ios/Config/Release.xcconfig`.
+5. Set `SAVIA_API_MODE = live` and `SAVIA_API_BASE_URL = https:/$()/<worker-host>` (~~`https://<worker-host>`~~ -> `https:/$()/<worker-host>`) in `ios/Config/Release.xcconfig`.
 6. Regenerate the Xcode project with `cd ios && xcodegen generate`.
 7. Build the Release configuration and verify `AppEnvironment` resolves `LiveAPIClient`.
 8. Test camera onboarding, room chat, offline queue replay, and silent undo against the live Worker.

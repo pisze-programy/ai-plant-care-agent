@@ -28,7 +28,11 @@ import {
   MIN_PROACTIVE_SPACING_MS,
 } from "./contracts";
 import type { LLMGateway, OnDemandImagePayload } from "./gateway";
-import { formatVolumeForUser } from "./prompts";
+import {
+  calculateBotanicalCareGuidance,
+  formatPolishRoomLocation,
+  formatVolumeForUser,
+} from "./prompts";
 
 // ---------------------------------------------------------------------------
 // All 18 Canonical Zod v4 Tool Input Schemas (docs/04 Section 3)
@@ -688,8 +692,8 @@ export async function executeCanonicalTool(
       ctx.counters.auditLogsWritten += 1;
       const summary =
         ctx.language === "PL"
-          ? `Dodano ${args.nickname} · Zmień`
-          : `Added ${args.nickname} · Change`;
+          ? `Dodano ${args.nickname}`
+          : `Added ${args.nickname}`;
       ctx.counters.toolReceipts.push({
         audit_id: auditId,
         tool_name: "create_plant",
@@ -808,8 +812,8 @@ export async function executeCanonicalTool(
       }
       const summary =
         ctx.language === "PL"
-          ? `Zaktualizowano ${nextNickname} · Zmień`
-          : `Updated ${nextNickname} · Change`;
+          ? `Zaktualizowano ${nextNickname}`
+          : `Updated ${nextNickname}`;
       ctx.counters.toolReceipts.push({
         audit_id: auditId,
         tool_name: "update_plant",
@@ -868,8 +872,8 @@ export async function executeCanonicalTool(
       ctx.counters.auditLogsWritten += 1;
       const summary =
         ctx.language === "PL"
-          ? `Zaktualizowano warunki w pokoju ${existing.name} · Zmień`
-          : `Updated ${existing.name} light notes · Change`;
+          ? `Zaktualizowano warunki ${formatPolishRoomLocation(existing.name)}`
+          : `Updated ${existing.name} light notes`;
       ctx.counters.toolReceipts.push({
         audit_id: auditId,
         tool_name: "update_room_context",
@@ -883,13 +887,17 @@ export async function executeCanonicalTool(
       const args = parsed.data as z.infer<typeof ToolSchemas.log_care_action>;
       const plant = await db
         .prepare(
-          `SELECT id, room_id, nickname, last_watered_at, next_check_at FROM plants WHERE id = ? AND user_id = ? AND deleted_at IS NULL`,
+          `SELECT id, room_id, nickname, species_scientific, care_profile_json, health_status, last_watered_at, next_check_at
+           FROM plants WHERE id = ? AND user_id = ? AND deleted_at IS NULL`,
         )
         .bind(args.plant_id, ctx.userId)
         .first<{
           id: string;
           room_id: string | null;
           nickname: string;
+          species_scientific: string | null;
+          care_profile_json: string;
+          health_status: string;
           last_watered_at: number | null;
           next_check_at: number | null;
         }>();
@@ -911,7 +919,35 @@ export async function executeCanonicalTool(
       const auditId = `aud_${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`;
       const detailsJson = JSON.stringify(args.details_json ?? {});
 
-      const statements: D1PreparedStatement[] = [
+      const statements: D1PreparedStatement[] = [];
+
+      // On conversational watering corrections, soft-revert the most recent recent watering row (last 24h)
+      // instead of stacking duplicate watering actions in the Care Journal!
+      if (
+        args.action_type === "water" &&
+        args.details_json?.["conversational_correction"] === true
+      ) {
+        const recentWater = await db
+          .prepare(
+            `SELECT id FROM care_actions
+             WHERE user_id = ? AND plant_id = ? AND action_type = 'water'
+               AND reverted_at IS NULL AND performed_at >= ?
+             ORDER BY performed_at DESC LIMIT 1`,
+          )
+          .bind(ctx.userId, args.plant_id, ctx.nowMs - 86_400_000)
+          .first<{ id: string }>();
+        if (recentWater) {
+          statements.push(
+            db
+              .prepare(
+                `UPDATE care_actions SET reverted_at = ?, updated_at = ? WHERE id = ? AND user_id = ?`,
+              )
+              .bind(ctx.nowMs, ctx.nowMs, recentWater.id, ctx.userId),
+          );
+        }
+      }
+
+      statements.push(
         db
           .prepare(
             `INSERT INTO care_actions (
@@ -951,14 +987,58 @@ export async function executeCanonicalTool(
             JSON.stringify({ action_id: actionId, action_type: args.action_type, amount_ml: args.amount_ml }),
             ctx.nowMs,
           ),
-      ];
+      );
 
       if (args.action_type === "water") {
+        const parsedProfile = BotanicalCareProfileSchema.safeParse(
+          safeParseJsonObject(plant.care_profile_json),
+        );
+        const intervalDays = parsedProfile.success
+          ? parsedProfile.data.base_check_interval_days
+          : calculateBotanicalCareGuidance(plant.species_scientific ?? plant.nickname, {})
+              .checkIntervalDays;
+        const isRecovering =
+          parsedProfile.success && parsedProfile.data.active_recovery_plan !== null;
+        const nextCheckAt = isRecovering
+          ? plant.next_check_at
+          : ctx.nowMs + Math.max(1, intervalDays) * 86_400_000;
+
         statements.push(
           db
-            .prepare(`UPDATE plants SET last_watered_at = ?, updated_at = ? WHERE id = ? AND user_id = ?`)
-            .bind(ctx.nowMs, ctx.nowMs, args.plant_id, ctx.userId),
+            .prepare(
+              `UPDATE plants SET last_watered_at = ?, next_check_at = ?, updated_at = ?
+               WHERE id = ? AND user_id = ?`,
+            )
+            .bind(ctx.nowMs, nextCheckAt, ctx.nowMs, args.plant_id, ctx.userId),
+          // Smart Silence: complete any pending water_check proactive jobs once watered!
+          db
+            .prepare(
+              `UPDATE proactive_jobs
+               SET status = 'completed', locked_at = NULL, updated_at = ?
+               WHERE user_id = ? AND plant_id = ? AND job_type = 'water_check' AND status = 'pending'`,
+            )
+            .bind(ctx.nowMs, ctx.userId, args.plant_id),
         );
+      } else if (args.action_type === "soil_check") {
+        const postponeRaw = args.details_json?.["postpone_days"];
+        const postponeDays =
+          typeof postponeRaw === "number" && postponeRaw >= 1 && postponeRaw <= 14
+            ? Math.round(postponeRaw)
+            : null;
+        if (postponeDays !== null) {
+          const postponedDueAt = ctx.nowMs + postponeDays * 86_400_000;
+          statements.push(
+            db
+              .prepare(`UPDATE plants SET next_check_at = ?, updated_at = ? WHERE id = ? AND user_id = ?`)
+              .bind(postponedDueAt, ctx.nowMs, args.plant_id, ctx.userId),
+            db
+              .prepare(
+                `UPDATE proactive_jobs SET due_at = ?, updated_at = ?
+                 WHERE user_id = ? AND plant_id = ? AND job_type IN ('water_check', 'soil_followup') AND status = 'pending'`,
+              )
+              .bind(postponedDueAt, ctx.nowMs, ctx.userId, args.plant_id),
+          );
+        }
       }
 
       await db.batch(statements);
@@ -974,11 +1054,15 @@ export async function executeCanonicalTool(
       const summary =
         ctx.language === "PL"
           ? args.action_type === "water" && amountLabel
-            ? `Podlano ${plant.nickname} (${amountLabel}) · Zmień`
-            : `Zapisano pielęgnację: ${plant.nickname} · Zmień`
+            ? `Podlano ${plant.nickname} (${amountLabel})`
+            : args.action_type === "soil_check"
+              ? `Sprawdzono ziemię: ${plant.nickname}`
+              : `Zapisano pielęgnację: ${plant.nickname}`
           : args.action_type === "water" && amountLabel
-            ? `Watered ${plant.nickname} (${amountLabel}) · Change`
-            : `Logged care for ${plant.nickname} · Change`;
+            ? `Watered ${plant.nickname} (${amountLabel})`
+            : args.action_type === "soil_check"
+              ? `Checked soil · ${plant.nickname}`
+              : `Logged care for ${plant.nickname}`;
 
       ctx.counters.toolReceipts.push({
         audit_id: auditId,
@@ -1066,8 +1150,8 @@ export async function executeCanonicalTool(
       const dateStr = formatShortDate(args.due_at, ctx.language);
       const summary =
         ctx.language === "PL"
-          ? `Przypomnienie: ${dateStr} · Zmień`
-          : `Reminder set · ${dateStr} · Change`;
+          ? `Przypomnienie · ${dateStr}`
+          : `Reminder set · ${dateStr}`;
       ctx.counters.toolReceipts.push({
         audit_id: auditId,
         tool_name: "schedule_proactive_check",
@@ -1112,8 +1196,8 @@ export async function executeCanonicalTool(
       ctx.counters.auditLogsWritten += 1;
       const summary =
         ctx.language === "PL"
-          ? "Anulowano przypomnienie · Zmień"
-          : "Reminder paused · Change";
+          ? "Anulowano przypomnienie"
+          : "Reminder paused";
       ctx.counters.toolReceipts.push({
         audit_id: auditId,
         tool_name: "cancel_proactive_check",

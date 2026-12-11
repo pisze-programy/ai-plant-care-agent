@@ -12,6 +12,10 @@ import {
   requireAuth,
   type AppVariables,
 } from "../auth/middleware";
+import {
+  buildLocalizedRetakeGuidance,
+  derivePhotoQualityFromObservations,
+} from "../db/repository";
 import type { Env } from "../env";
 import { resolveFeatureFlags } from "../flags/kv-flags";
 import {
@@ -377,6 +381,19 @@ export function createPhotosRoutes(
       .first<PhotoRow>();
 
     if (existing && (!upload.triggerOnboarding || existing.plant_id !== null)) {
+      let existingObs: Record<string, unknown> | null = null;
+      try {
+        const parsed: unknown = JSON.parse(existing.visual_observations_json);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          existingObs = parsed as Record<string, unknown>;
+        }
+      } catch {
+        existingObs = null;
+      }
+      const existingQuality = derivePhotoQualityFromObservations(
+        existingObs,
+        existing.alt_text_short,
+      );
       return c.json({
         photo_id: existing.id,
         kind: existing.kind,
@@ -386,6 +403,8 @@ export function createPhotosRoutes(
         plant_id: existing.plant_id,
         room_id: existing.room_id,
         deduplicated: true,
+        photo_quality: existingQuality,
+        retake_guidance: buildLocalizedRetakeGuidance(lang, existingQuality),
         onboarding: null,
       });
     }
@@ -514,6 +533,16 @@ export function createPhotosRoutes(
 
     await c.env.DB.batch(persistStatements);
 
+    const photoQuality = derivePhotoQualityFromObservations(
+      captionResult.visualObservations,
+      captionResult.altTextShort,
+      captionResult.photoQuality,
+    );
+    const retakeGuidance =
+      captionResult.retakeGuidance !== undefined
+        ? captionResult.retakeGuidance
+        : buildLocalizedRetakeGuidance(lang, photoQuality);
+
     // Never expose internal alt_text_short, byte sizes, EXIF, or model names in consumer response.
     return c.json(
       {
@@ -525,6 +554,8 @@ export function createPhotosRoutes(
         plant_id: linkedPlantId,
         room_id: upload.roomId,
         deduplicated: Boolean(existing),
+        photo_quality: photoQuality,
+        retake_guidance: retakeGuidance,
         onboarding: captionResult.onboarding ?? null,
       },
       existing ? 200 : 201,

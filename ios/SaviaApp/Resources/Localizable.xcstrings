@@ -1,0 +1,316 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "about_privacy" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Privacy" } },
+        "pl" : { "stringUnit" : { "state" : "translated", "value" : "Prywatność" } }
+      }
+    },
+    "about_terms" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Terms" } },
+        "pl" : { "stringUnit" : { "state" : "translated", "value" : "Regulamin" } }
+      }
+    },
+    "camera_not_this_plant" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Not this plant?" } },
+        "pl" : { "stringUnit" : { "state" : "translated", "value" : "To inna roślina?" } }
+      }
+    },
+    "camera_retake" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Retake" } },
+        "pl" : { "stringUnit" : { "state" : "translated", "value" : "Powtórz" } }
+      }
+    },
+    "camera_save_and_add_another" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Save & add another" } },
+        "pl" : { "stringUnit" : { "state" : "translated", "value" : "Zapisz i dodaj kolejną" } }
+      }
+    },
+    "camera_where_does_it_live" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Where does it live?" } },
+        "pl" : { "stringUnit" : { "state" : "translated", "value" : "Gdzie stoi ta roślina?" } }
+      }
+    },
+    "chat_adjust_in_chat" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Adjust in chat" } },
+        "pl" : { "stringUnit" : { "state" : "translated", "value" : "Popraw na czacie" } }
+      }
+    },
+    "chat_change" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Change" } },
+        "pl" : { "stringUnit" : { "state" : "translated", "value" : "Zmień" } }
+      }
+    },
+    "chat_composer_placeholder" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Message Savia..." } },
+        "pl" : { "stringUnit" : { "state" : "translated", "value" : "Napisz do Savii..." } }
+      }
+    },
+    "chat_remove_entry" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Remove entry" } },
+        "pl" : { "stringUnit" : { "state" : "translated", "value" : "Usuń wpis" } }
+      }
+    },
+    "chat_send_photo" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Send photo" } },
+        "pl" : { "stringUnit" : { "state" : "translated", "value" : "Zdjęcie" } }
+      }
+    },
+    "chat_still_damp" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Still damp" } },
+        "pl" : { "stringUnit" : { "state" : "translated", "value" : "Ziemia wilgotna" } }
+      }
+    },
+    "day_count %lld" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "%lld day" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "%lld days" } }
+            }
+          }
+        },
+        "pl" : {
+          "variations" : {
+            "plural" : {
+              "few" : { "stringUnit" : { "state" : "translated", "value" : "%lld dni" } },
+              "many" : { "stringUnit" : { "state" : "translated", "value" : "%lld dni" } },
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "%lld dzień" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "%lld dnia" } }
+            }
+          }
+        }
+      }
+    },
+    "empty_state_title" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Show Savia your first plant" } },
+        "pl" : { "stringUnit" : { "state" : "translated", "value" : "Pokaż Savii swoją pierwszą roślinę" } }
+      }
+    },
+    "home_title" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "My Plants" } },
+        "pl" : { "stringUnit" : { "state" : "translated", "value" : "Moje rośliny" } }
+      }
+    },
+    "journal_ask_savia" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Ask Savia to update anything" } },
+        "pl" : { "stringUnit" : { "state" : "translated", "value" : "Poproś Savię o zmianę" } }
+      }
+    },
+    "journal_recent_care" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Recent Care" } },
+        "pl" : { "stringUnit" : { "state" : "translated", "value" : "Ostatnia pielęgnacja" } }
+      }
+    },
+    "journal_upcoming" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Upcoming" } },
+        "pl" : { "stringUnit" : { "state" : "translated", "value" : "Nadchodzące" } }
+      }
+    },
+    "journal_what_savia_remembers" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "What Savia remembers" } },
+        "pl" : { "stringUnit" : { "state" : "translated", "value" : "Co Savia pamięta" } }
+      }
+    },
+    "language_picker_title" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "App Language" } },
+        "pl" : { "stringUnit" : { "state" : "translated", "value" : "Język aplikacji" } }
+      }
+    },
+    "offline_saved_caption" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Saved offline · Syncs when back online" } },
+        "pl" : { "stringUnit" : { "state" : "translated", "value" : "Zapisano offline · Zsynchronizuje się po powrocie sieci" } }
+      }
+    },
+    "plant_count %lld" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "%lld plant" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "%lld plants" } }
+            }
+          }
+        },
+        "pl" : {
+          "variations" : {
+            "plural" : {
+              "few" : { "stringUnit" : { "state" : "translated", "value" : "%lld rośliny" } },
+              "many" : { "stringUnit" : { "state" : "translated", "value" : "%lld roślin" } },
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "%lld roślina" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "%lld rośliny" } }
+            }
+          }
+        }
+      }
+    },
+    "quick_care_log_watering" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Log watering" } },
+        "pl" : { "stringUnit" : { "state" : "translated", "value" : "Zapisz podlewanie" } }
+      }
+    },
+    "quick_care_other" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Other care" } },
+        "pl" : { "stringUnit" : { "state" : "translated", "value" : "Inna pielęgnacja" } }
+      }
+    },
+    "quick_care_photo_library" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Photo library" } },
+        "pl" : { "stringUnit" : { "state" : "translated", "value" : "Biblioteka zdjęć" } }
+      }
+    },
+    "quick_care_soil_check" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Soil check" } },
+        "pl" : { "stringUnit" : { "state" : "translated", "value" : "Sprawdzenie ziemi" } }
+      }
+    },
+    "quick_care_take_photo" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Take photo" } },
+        "pl" : { "stringUnit" : { "state" : "translated", "value" : "Zrób zdjęcie" } }
+      }
+    },
+    "reminder_count %lld" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "%lld reminder" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "%lld reminders" } }
+            }
+          }
+        },
+        "pl" : {
+          "variations" : {
+            "plural" : {
+              "few" : { "stringUnit" : { "state" : "translated", "value" : "%lld przypomnienia" } },
+              "many" : { "stringUnit" : { "state" : "translated", "value" : "%lld przypomnień" } },
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "%lld przypomnienie" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "%lld przypomnienia" } }
+            }
+          }
+        }
+      }
+    },
+    "settings_delete_account" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Delete Account & Data" } },
+        "pl" : { "stringUnit" : { "state" : "translated", "value" : "Usuń konto i dane" } }
+      }
+    },
+    "settings_export_journal" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Export Plant Journal" } },
+        "pl" : { "stringUnit" : { "state" : "translated", "value" : "Eksportuj dziennik roślin" } }
+      }
+    },
+    "settings_language" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Language" } },
+        "pl" : { "stringUnit" : { "state" : "translated", "value" : "Język" } }
+      }
+    },
+    "settings_quiet_hours" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Quiet Hours" } },
+        "pl" : { "stringUnit" : { "state" : "translated", "value" : "Cisza nocna" } }
+      }
+    },
+    "settings_reminders" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Reminders" } },
+        "pl" : { "stringUnit" : { "state" : "translated", "value" : "Przypomnienia" } }
+      }
+    },
+    "settings_title" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Settings" } },
+        "pl" : { "stringUnit" : { "state" : "translated", "value" : "Ustawienia" } }
+      }
+    },
+    "settings_units" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Measurement Units" } },
+        "pl" : { "stringUnit" : { "state" : "translated", "value" : "Jednostki" } }
+      }
+    },
+    "smart_silence_title" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Everything in your home is happy" } },
+        "pl" : { "stringUnit" : { "state" : "translated", "value" : "Wszystkie Twoje rośliny mają się świetnie" } }
+      }
+    },
+    "tab_chat" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Chat" } },
+        "pl" : { "stringUnit" : { "state" : "translated", "value" : "Czat" } }
+      }
+    },
+    "tab_plants" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Plants" } },
+        "pl" : { "stringUnit" : { "state" : "translated", "value" : "Rośliny" } }
+      }
+    },
+    "tab_settings" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Settings" } },
+        "pl" : { "stringUnit" : { "state" : "translated", "value" : "Ustawienia" } }
+      }
+    },
+    "today_due_headline %lld" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "%lld plant could use a look today" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "%lld plants could use a look today" } }
+            }
+          }
+        },
+        "pl" : {
+          "variations" : {
+            "plural" : {
+              "few" : { "stringUnit" : { "state" : "translated", "value" : "%lld rośliny czekają dziś na spojrzenie" } },
+              "many" : { "stringUnit" : { "state" : "translated", "value" : "%lld roślin czeka dziś na spojrzenie" } },
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "%lld roślina czeka dziś na spojrzenie" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "%lld rośliny czeka dziś na spojrzenie" } }
+            }
+          }
+        }
+      }
+    },
+    "verified_with_rhs" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Care notes verified with RHS" } },
+        "pl" : { "stringUnit" : { "state" : "translated", "value" : "Wskazówki potwierdzone przez RHS" } }
+      }
+    }
+  },
+  "version" : "1.0"
+}

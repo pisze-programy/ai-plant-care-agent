@@ -1,0 +1,607 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		080C412B05B0126DC4DF62FA /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 144E06C3EF1927D0EBB7AE92 /* Assets.xcassets */; };
+		08BD1DD0636F84F665B5FCB4 /* SaviaFeatures in Frameworks */ = {isa = PBXBuildFile; productRef = 908F9C6D1E1D68E4BF01C298 /* SaviaFeatures */; };
+		1094F0345A495A1AE338703B /* DesignSystem in Frameworks */ = {isa = PBXBuildFile; productRef = 68AA785077AE3558F394179E /* DesignSystem */; };
+		3D4E319D87E5FFDBD0BAD68B /* SaviaApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DFFE6371C3681B15825A332 /* SaviaApp.swift */; };
+		4850645C992487387A49BC6C /* CoreDomain in Frameworks */ = {isa = PBXBuildFile; productRef = 1D49598B01E63F6A3608A66D /* CoreDomain */; };
+		653F2CA83F5CDB48FC19E5AA /* SaviaMedia in Frameworks */ = {isa = PBXBuildFile; productRef = D381C25352B36486A6B0B1AD /* SaviaMedia */; };
+		70F8FC311E15A288B2948C16 /* SaviaWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 63EC8BAA519703EED1E39E02 /* SaviaWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		8848984B04CE604888F97A69 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 4C08029AC2C6F15CDF8A7D8E /* Localizable.xcstrings */; };
+		8960B64D87EE81A32878C8E6 /* CorePersistence in Frameworks */ = {isa = PBXBuildFile; productRef = CE2571EBC88DAC4C27BFA98B /* CorePersistence */; };
+		94605A676E0D81E48DBD2BD3 /* CoreNotifications in Frameworks */ = {isa = PBXBuildFile; productRef = 6FD533A5EE3338B7749B37D2 /* CoreNotifications */; };
+		98EBA4032AA28E9AE5178991 /* DesignSystem in Frameworks */ = {isa = PBXBuildFile; productRef = 39A39C33EAC184EE7ED2E095 /* DesignSystem */; };
+		AAC2E6C07B28EFE6372D7407 /* CoreSync in Frameworks */ = {isa = PBXBuildFile; productRef = 79DD800182C215577BBB6F91 /* CoreSync */; };
+		D70926083849CEB4FF32D342 /* SaviaFeatures in Frameworks */ = {isa = PBXBuildFile; productRef = 9803B9367BF8A7E5EDBA014C /* SaviaFeatures */; };
+		E9C6CD6BFB8F33C7AFD4E281 /* CoreDomain in Frameworks */ = {isa = PBXBuildFile; productRef = 13D8B19D5FBA7B1F8878B78B /* CoreDomain */; };
+		EA7A3C264AF66EB53964816F /* CorePersistence in Frameworks */ = {isa = PBXBuildFile; productRef = 2A5D19843D5C54EF5C1E927A /* CorePersistence */; };
+		FB7EC5722022015AC1EB85B1 /* SaviaWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 331573A51948B8504D002775 /* SaviaWidget.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		39936865BAE9F9064811B440 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 3F574798DB8B8D03DA663FC4 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = DC56BCFD49DFD7AB0C36FAD8;
+			remoteInfo = SaviaWidget;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		2BA2E1CF1E21864F25405273 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				70F8FC311E15A288B2948C16 /* SaviaWidget.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		11DD7506FEC675AF2AD5DEC5 /* Features */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Features; path = ../Packages/Features; sourceTree = SOURCE_ROOT; };
+		144E06C3EF1927D0EBB7AE92 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		18F8AEEA13AFF29F799D91EE /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		331573A51948B8504D002775 /* SaviaWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SaviaWidget.swift; sourceTree = "<group>"; };
+		4C08029AC2C6F15CDF8A7D8E /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
+		6141C2E97D785EE97604847A /* Savia.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Savia.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		63EC8BAA519703EED1E39E02 /* SaviaWidget.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = SaviaWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		6DFFE6371C3681B15825A332 /* SaviaApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SaviaApp.swift; sourceTree = "<group>"; };
+		8B762831B5847FBC9AF1DC91 /* Savia.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Savia.entitlements; sourceTree = "<group>"; };
+		95A1944804ABB6AD1FFDE133 /* Packages */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Packages; path = ../Packages; sourceTree = SOURCE_ROOT; };
+		99FBDC68B52FAD5176F4691A /* Debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Debug.xcconfig; sourceTree = "<group>"; };
+		B11D49FCFA83A2037B567423 /* SaviaWidget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = SaviaWidget.entitlements; sourceTree = "<group>"; };
+		E4512B1398506E5151B4D0DD /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Release.xcconfig; sourceTree = "<group>"; };
+		EB3ED1B24B16AFFF2E4C1745 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		51A1F0EB62DEB640F569D477 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				4850645C992487387A49BC6C /* CoreDomain in Frameworks */,
+				EA7A3C264AF66EB53964816F /* CorePersistence in Frameworks */,
+				653F2CA83F5CDB48FC19E5AA /* SaviaMedia in Frameworks */,
+				AAC2E6C07B28EFE6372D7407 /* CoreSync in Frameworks */,
+				94605A676E0D81E48DBD2BD3 /* CoreNotifications in Frameworks */,
+				98EBA4032AA28E9AE5178991 /* DesignSystem in Frameworks */,
+				D70926083849CEB4FF32D342 /* SaviaFeatures in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		EC97D6E005AC1AF2314B7D55 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E9C6CD6BFB8F33C7AFD4E281 /* CoreDomain in Frameworks */,
+				8960B64D87EE81A32878C8E6 /* CorePersistence in Frameworks */,
+				1094F0345A495A1AE338703B /* DesignSystem in Frameworks */,
+				08BD1DD0636F84F665B5FCB4 /* SaviaFeatures in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		1798FFC8D929047D0664D33A = {
+			isa = PBXGroup;
+			children = (
+				E293AF5C317AFA237836D1D4 /* Config */,
+				F04D6142A0F726C0F67C0B4B /* Packages */,
+				D2A8785BD7CD3E78CD3B6923 /* SaviaApp */,
+				8CD4779AD6AD5C23DFCD832C /* SaviaWidget */,
+				AA20B04DE90885DEB9F10D70 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		3BB9CE861343E3DE6A8466EF /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				4C08029AC2C6F15CDF8A7D8E /* Localizable.xcstrings */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		8CD4779AD6AD5C23DFCD832C /* SaviaWidget */ = {
+			isa = PBXGroup;
+			children = (
+				EB3ED1B24B16AFFF2E4C1745 /* Info.plist */,
+				B11D49FCFA83A2037B567423 /* SaviaWidget.entitlements */,
+				331573A51948B8504D002775 /* SaviaWidget.swift */,
+			);
+			path = SaviaWidget;
+			sourceTree = "<group>";
+		};
+		AA20B04DE90885DEB9F10D70 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				6141C2E97D785EE97604847A /* Savia.app */,
+				63EC8BAA519703EED1E39E02 /* SaviaWidget.appex */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		D2A8785BD7CD3E78CD3B6923 /* SaviaApp */ = {
+			isa = PBXGroup;
+			children = (
+				144E06C3EF1927D0EBB7AE92 /* Assets.xcassets */,
+				18F8AEEA13AFF29F799D91EE /* Info.plist */,
+				8B762831B5847FBC9AF1DC91 /* Savia.entitlements */,
+				6DFFE6371C3681B15825A332 /* SaviaApp.swift */,
+				3BB9CE861343E3DE6A8466EF /* Resources */,
+			);
+			path = SaviaApp;
+			sourceTree = "<group>";
+		};
+		E293AF5C317AFA237836D1D4 /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				99FBDC68B52FAD5176F4691A /* Debug.xcconfig */,
+				E4512B1398506E5151B4D0DD /* Release.xcconfig */,
+			);
+			path = Config;
+			sourceTree = "<group>";
+		};
+		F04D6142A0F726C0F67C0B4B /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				11DD7506FEC675AF2AD5DEC5 /* Features */,
+				95A1944804ABB6AD1FFDE133 /* Packages */,
+			);
+			name = Packages;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		623BA6D6DA67B0468B412E21 /* Savia */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E171224E6EA62319C2A72D04 /* Build configuration list for PBXNativeTarget "Savia" */;
+			buildPhases = (
+				87C53229C454051294D4E545 /* Sources */,
+				F2F00C7CF7FC5C2E099D1100 /* Resources */,
+				51A1F0EB62DEB640F569D477 /* Frameworks */,
+				2BA2E1CF1E21864F25405273 /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				8209EC52E66F1CD40F6EC524 /* PBXTargetDependency */,
+			);
+			name = Savia;
+			packageProductDependencies = (
+				1D49598B01E63F6A3608A66D /* CoreDomain */,
+				2A5D19843D5C54EF5C1E927A /* CorePersistence */,
+				D381C25352B36486A6B0B1AD /* SaviaMedia */,
+				79DD800182C215577BBB6F91 /* CoreSync */,
+				6FD533A5EE3338B7749B37D2 /* CoreNotifications */,
+				39A39C33EAC184EE7ED2E095 /* DesignSystem */,
+				9803B9367BF8A7E5EDBA014C /* SaviaFeatures */,
+			);
+			productName = Savia;
+			productReference = 6141C2E97D785EE97604847A /* Savia.app */;
+			productType = "com.apple.product-type.application";
+		};
+		DC56BCFD49DFD7AB0C36FAD8 /* SaviaWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E00684F784CA12EA822C1C3C /* Build configuration list for PBXNativeTarget "SaviaWidget" */;
+			buildPhases = (
+				534BA5AFF56079F675076772 /* Sources */,
+				EC97D6E005AC1AF2314B7D55 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = SaviaWidget;
+			packageProductDependencies = (
+				13D8B19D5FBA7B1F8878B78B /* CoreDomain */,
+				CE2571EBC88DAC4C27BFA98B /* CorePersistence */,
+				68AA785077AE3558F394179E /* DesignSystem */,
+				908F9C6D1E1D68E4BF01C298 /* SaviaFeatures */,
+			);
+			productName = SaviaWidget;
+			productReference = 63EC8BAA519703EED1E39E02 /* SaviaWidget.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		3F574798DB8B8D03DA663FC4 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 2600;
+				TargetAttributes = {
+					623BA6D6DA67B0468B412E21 = {
+						ProvisioningStyle = Automatic;
+					};
+					DC56BCFD49DFD7AB0C36FAD8 = {
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = E43A16199D3AB6E3B0E985E6 /* Build configuration list for PBXProject "Savia" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+				pl,
+			);
+			mainGroup = 1798FFC8D929047D0664D33A;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				D4609C094DE84B5B94755B6B /* XCLocalSwiftPackageReference "../Packages" */,
+				6B2AF850EEF463C07751E747 /* XCLocalSwiftPackageReference "../Packages/Features" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = AA20B04DE90885DEB9F10D70 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				623BA6D6DA67B0468B412E21 /* Savia */,
+				DC56BCFD49DFD7AB0C36FAD8 /* SaviaWidget */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		F2F00C7CF7FC5C2E099D1100 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				080C412B05B0126DC4DF62FA /* Assets.xcassets in Resources */,
+				8848984B04CE604888F97A69 /* Localizable.xcstrings in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		534BA5AFF56079F675076772 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				FB7EC5722022015AC1EB85B1 /* SaviaWidget.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		87C53229C454051294D4E545 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				3D4E319D87E5FFDBD0BAD68B /* SaviaApp.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		8209EC52E66F1CD40F6EC524 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = DC56BCFD49DFD7AB0C36FAD8 /* SaviaWidget */;
+			targetProxy = 39936865BAE9F9064811B440 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		187E48A59AE91D941C8FE76A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = SaviaWidget/SaviaWidget.entitlements;
+				DEVELOPMENT_LANGUAGE = en;
+				INFOPLIST_FILE = SaviaWidget/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.piszeprogramy.savia.widget;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		4A5BCD998C8BC22177E16E59 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = SaviaApp/Savia.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				DEVELOPMENT_LANGUAGE = en;
+				INFOPLIST_FILE = SaviaApp/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.piszeprogramy.savia;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		76CA5659C7C5F4AFB3B95C6C /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = SaviaApp/Savia.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				DEVELOPMENT_LANGUAGE = en;
+				INFOPLIST_FILE = SaviaApp/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.piszeprogramy.savia;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		780C108824DF14D4C306FE77 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = SaviaWidget/SaviaWidget.entitlements;
+				DEVELOPMENT_LANGUAGE = en;
+				INFOPLIST_FILE = SaviaWidget/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.piszeprogramy.savia.widget;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		9D71AA936907DA5AAC511D69 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 99FBDC68B52FAD5176F4691A /* Debug.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 1.0.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		C82999994EE878AF67ECAF33 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = E4512B1398506E5151B4D0DD /* Release.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 1.0.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		E00684F784CA12EA822C1C3C /* Build configuration list for PBXNativeTarget "SaviaWidget" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				187E48A59AE91D941C8FE76A /* Debug */,
+				780C108824DF14D4C306FE77 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		E171224E6EA62319C2A72D04 /* Build configuration list for PBXNativeTarget "Savia" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4A5BCD998C8BC22177E16E59 /* Debug */,
+				76CA5659C7C5F4AFB3B95C6C /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		E43A16199D3AB6E3B0E985E6 /* Build configuration list for PBXProject "Savia" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				9D71AA936907DA5AAC511D69 /* Debug */,
+				C82999994EE878AF67ECAF33 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		6B2AF850EEF463C07751E747 /* XCLocalSwiftPackageReference "../Packages/Features" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ../Packages/Features;
+		};
+		D4609C094DE84B5B94755B6B /* XCLocalSwiftPackageReference "../Packages" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ../Packages;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		13D8B19D5FBA7B1F8878B78B /* CoreDomain */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = CoreDomain;
+		};
+		1D49598B01E63F6A3608A66D /* CoreDomain */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = CoreDomain;
+		};
+		2A5D19843D5C54EF5C1E927A /* CorePersistence */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = CorePersistence;
+		};
+		39A39C33EAC184EE7ED2E095 /* DesignSystem */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = DesignSystem;
+		};
+		68AA785077AE3558F394179E /* DesignSystem */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = DesignSystem;
+		};
+		6FD533A5EE3338B7749B37D2 /* CoreNotifications */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = CoreNotifications;
+		};
+		79DD800182C215577BBB6F91 /* CoreSync */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = CoreSync;
+		};
+		908F9C6D1E1D68E4BF01C298 /* SaviaFeatures */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = SaviaFeatures;
+		};
+		9803B9367BF8A7E5EDBA014C /* SaviaFeatures */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = SaviaFeatures;
+		};
+		CE2571EBC88DAC4C27BFA98B /* CorePersistence */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = CorePersistence;
+		};
+		D381C25352B36486A6B0B1AD /* SaviaMedia */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = SaviaMedia;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 3F574798DB8B8D03DA663FC4 /* Project object */;
+}

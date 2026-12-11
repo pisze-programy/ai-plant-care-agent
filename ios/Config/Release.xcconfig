@@ -1,0 +1,3 @@
+// Savia Release Build Configuration (Live HTTPS Cloudflare Worker Mode)
+SAVIA_API_MODE = live
+SAVIA_API_BASE_URL = https:/$()/api.savia.app

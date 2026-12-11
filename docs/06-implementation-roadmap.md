@@ -110,7 +110,7 @@ Deliver the offline-capable consumer app shell, batch camera flow, Care Journal,
 - Wire TCA (v1.25+), `swift-dependencies`, `swift-sharing`, and `swift-clocks` across `AppFeature` and feature packages.
 - Build `CorePersistence` with `SQLiteData` and `GRDB.swift` 7 in WAL mode mirroring 12 D1 tables plus `users.measurement_unit`.
 - Build the First-Run Empty State (`Show Savia your first plant`) allowing local browsing without a forced login wall.
-- Build `CoreMedia` `ImageIO` JPEG compression targeting `1600 px` full (`120–250 KB`, max `350 KB`). Enforce `360 px` thumbs (`20–35 KB`, max `50 KB`).
+- Build ~~`CoreMedia`~~ -> `SaviaMedia` `ImageIO` JPEG compression targeting `1600 px` full (`120–250 KB`, max `350 KB`). Enforce `360 px` thumbs (`20–35 KB`, max `50 KB`). Use `SaviaMedia` to avoid a Swift 6.4 explicit-module cycle with Apple `CoreMedia.framework`.
 - Strip `{GPS}`, `{ExifAux}`, `{MakerApple}`, and camera serial numbers silently without showing KB or EXIF UI badges.
 - Bake image orientation to `.up`. Convert output photos to `sRGB`.
 - Compute `SHA-256` hashes for upload deduplication. Cache thumbnails with ~~Nuke 13.x for Xcode 26~~ -> Nuke 14.x or native `ImageIO` bounded actor cache for Xcode 27.2.
@@ -124,7 +124,7 @@ Deliver the offline-capable consumer app shell, batch camera flow, Care Journal,
 
 #### Verification Gate (Definition of Done)
 - TCA `TestStore` suites verify 100% of batch camera state, `QuickCareSheetFeature`, `QuietChangePopover`, `LanguagePickerFeature`, and offline queues.
-- `CoreMedia` tests verify JPEG output, zero GPS EXIF tags, `.up` orientation, and byte caps on 12 MP fixtures.
+- `SaviaMedia` tests verify JPEG output, zero GPS EXIF tags, `.up` orientation, and byte caps on 12 MP fixtures.
 - `SnapshotTesting` checks pass for all Phase 1 screens in English and Polish (`metric` and `imperial`) with zero truncation.
 - Airplane-mode tests confirm read-only Care Journal browsing and queued action persistence across cold restarts.
 
@@ -365,7 +365,7 @@ Every phase must pass its automated checks and manual sign-off before the team s
 | Phase | Required Automated Checks | Required Manual Sign-Off |
 | :--- | :--- | :--- |
 | Phase 0 | Swift 6 build, SwiftLint, Consumer Copy Lint, TS check | Design tokens and Language Picker preview in EN/PL |
-| Phase 1 | TCA `TestStore`, `CoreMedia` JPEG/EXIF tests, snapshots | Airplane-mode browse, batch add, Polish XXL check |
+| Phase 1 | TCA `TestStore`, `SaviaMedia` JPEG/EXIF tests, snapshots | Airplane-mode browse, batch add, Polish XXL check |
 | Phase 2 | Hono v5 / Zod v4 API tests, ingest, preferences, deletion | Zero-orphan D1/R2 and `/auth/revoke` audit |
 | Phase 3 | Zero-Image-Replay, room undo, circuit breakers, compaction | End-to-end batch onboarding, botanical state, natural correction |
 | Phase 4 | Cron locks, Smart Silence, notifications, expert routing | Quiet Hours, justified photo checks, calm plant-help check |

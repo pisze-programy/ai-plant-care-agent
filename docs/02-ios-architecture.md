@@ -70,7 +70,7 @@ flowchart TD
     Journal --> Domain
     Settings --> Domain
     App --> DB["CorePersistence (SQLiteData / GRDB 7)"]
-    App --> Media["CoreMedia (Silent ImageIO JPEG & Nuke)"]
+    App --> Media["SaviaMedia (Silent ImageIO JPEG & Cache)"]
     App --> Sync["CoreSync (Cloudflare API & UndoReceiptClient)"]
     App --> Notif["CoreNotifications (ActionNotificationHandler)"]
     App --> DS["DesignSystem (Liquid Glass Tokens)"]
@@ -81,6 +81,7 @@ flowchart TD
 - Place every side effect behind a `@DependencyClient` struct (`apiClient`, `undoReceiptClient`, `databaseClient`, `mediaClient`, `flagClient`, `notificationClient`, `clock`).
 - Prevent feature modules from importing sibling feature modules directly.
 - Coordinate cross-feature routing inside `AppFeature`.
+- Rename ~~`CoreMedia`~~ -> `SaviaMedia` to avoid a Swift 6.4 explicit-module cycle against Apple `CoreMedia.framework` imported by `SwiftUI`.
 
 ### 3.4 Consumer-Aligned Feature Modules and Clients
 
@@ -180,7 +181,7 @@ Use only actively maintained, Swift 6 compatible packages with clear roles:
 
 ## 6. Silent On-Device Photo Compression Pipeline (JPEG-Only)
 
-On-device compression runs 100% silently in `CoreMedia`. Never display file sizes, byte counts, or metadata stripping badges in consumer screens.
+On-device compression runs 100% silently in ~~`CoreMedia`~~ -> `SaviaMedia`. Never display file sizes, byte counts, or metadata stripping badges in consumer screens.
 
 ### 6.1 Derivative Targets and Byte Budgets
 

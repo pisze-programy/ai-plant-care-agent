@@ -245,6 +245,7 @@ struct CoreSyncTests {
             ChatTurnRequest(
                 plantId: MockBotanicalSeed.ficusId,
                 message: "My Fiddle Leaf Fig has brown spots",
+                attachedPhotoIds: ["photo-ficus-today"],
                 language: .pl,
                 measurementUnit: .metric
             )
@@ -259,6 +260,7 @@ struct CoreSyncTests {
     func mockAPIClientRoomUpdatesUndoAndZeroJargon() async throws {
         let client = MockAPIClient.makeClient()
 
+        // Whole-room watering waters Monstera + Pothos while skipping recovering Fiddle Leaf Fig!
         let roomReply = try await client.sendChatTurn(
             ChatTurnRequest(
                 roomId: MockBotanicalSeed.livingRoomId,
@@ -267,12 +269,14 @@ struct CoreSyncTests {
                 measurementUnit: .metric
             )
         )
-        #expect(roomReply.updatedPlants.count == 3)
-        #expect(roomReply.quietChanges.count == 3)
+        #expect(roomReply.updatedPlants.count == 2)
+        #expect(roomReply.quietChanges.count == 2)
+        #expect(roomReply.loggedActions.count == 2)
 
         let firstAuditId = try #require(roomReply.quietChanges.first?.auditId)
         let undoResponse = try await client.undoTool(firstAuditId)
         #expect(undoResponse.auditId == firstAuditId)
+        #expect(undoResponse.revertedActionId != nil)
         #expect(!undoResponse.consumerConfirmation.isEmpty)
 
         let blurryResponse = try await client.ingestPhoto(
@@ -358,5 +362,103 @@ struct CoreSyncTests {
                 entitlement: .free
             ) == false
         )
+    }
+
+    @Test("MockAPIClient matches species presets deterministically and handles pests and clarifications")
+    func mockAPIClientSpeciesAndPestSafety() async throws {
+        let nowMs: Int64 = 1_765_483_200_000
+        let plasticSucculent = PlantRecord(
+            id: "plant-plastic-ech",
+            userId: MockBotanicalSeed.userId,
+            roomId: MockBotanicalSeed.bedroomId,
+            nickname: "Window Echeveria",
+            speciesCommon: "Pearl Echeveria",
+            speciesScientific: "Echeveria elegans",
+            careProfile: BotanicalCareProfile(
+                canopySize: .compact,
+                potDiameterCm: 9,
+                potMaterial: .plastic,
+                hasDrainageHole: nil,
+                waterVolumeMl: 50,
+                baseCheckIntervalDays: 19
+            ),
+            createdAt: nowMs,
+            updatedAt: nowMs
+        )
+        let client = MockAPIClient(nowMs: nowMs, extraPlants: [plasticSucculent]).asAPIClient()
+
+        let validBytes = Data(repeating: 0xAA, count: 256)
+        let echIngest = try await client.ingestPhoto(
+            PhotoIngestRequest(
+                kind: .onboarding,
+                fullJPEGData: validBytes,
+                thumbJPEGData: validBytes,
+                sha256: String(repeating: "1", count: 64),
+                width: 800,
+                height: 600,
+                triggerOnboarding: true,
+                sampleHint: "echeveria"
+            )
+        )
+        #expect(echIngest.candidates.first?.commonName == "Pearl Echeveria")
+        #expect(echIngest.candidates.first?.careProfile.waterVolumeMl == 50)
+        #expect(echIngest.candidates.first?.careProfile.baseCheckIntervalDays == 19)
+
+        let plasticReply = try await client.sendChatTurn(
+            ChatTurnRequest(plantId: plasticSucculent.id, message: "Watering advice?", language: .en)
+        )
+        #expect(!plasticReply.assistantMessage.contentText.lowercased().contains("terracotta"))
+        #expect(plasticReply.assistantMessage.contentText.lowercased().contains("plastic"))
+
+        let pothosReply = try await client.sendChatTurn(
+            ChatTurnRequest(plantId: MockBotanicalSeed.pothosId, message: "Care check", language: .en)
+        )
+        #expect(!pothosReply.assistantMessage.contentText.lowercased().contains("floor golden pothos"))
+        #expect(pothosReply.assistantMessage.contentText.contains("220 ml"))
+
+        let clarifyReply = try await client.sendChatTurn(
+            ChatTurnRequest(plantId: plasticSucculent.id, message: "Leaves turning yellow", language: .en)
+        )
+        #expect(clarifyReply.actionCards.isEmpty)
+        #expect(clarifyReply.assistantMessage.contentText.lowercased().contains("drainage"))
+
+        let pestReply = try await client.sendChatTurn(
+            ChatTurnRequest(plantId: MockBotanicalSeed.monsteraId, message: "I see tiny black flies in the soil", language: .en)
+        )
+        #expect(pestReply.actionCards.first?.roomReassurance?.lowercased().contains("isolated") == true)
+        #expect(pestReply.updatedPlants.first?.canQuickWater == false)
+    }
+
+    @Test("MockAPIClient handles mixed rooms, Imperial named corrections, and Calathea near radiator")
+    func mockAPIClientMixedRoomsAndImperialCorrections() async throws {
+        let client = MockAPIClient.makeClient()
+
+        let mixedReply = try await client.sendChatTurn(
+            ChatTurnRequest(
+                roomId: MockBotanicalSeed.livingRoomId,
+                message: "I watered Golden Pothos in the Living Room, but Ficus soil was still damp",
+                language: .en
+            )
+        )
+        #expect(mixedReply.loggedActions.contains { $0.plantId == MockBotanicalSeed.pothosId && $0.actionType == .water })
+        #expect(mixedReply.loggedActions.contains { $0.plantId == MockBotanicalSeed.ficusId && $0.actionType == .soilCheck })
+
+        let corrReply = try await client.sendChatTurn(
+            ChatTurnRequest(
+                roomId: MockBotanicalSeed.livingRoomId,
+                message: "Actually 8 fl oz for Monstera",
+                language: .en,
+                measurementUnit: .imperial
+            )
+        )
+        #expect(corrReply.loggedActions.first?.plantId == MockBotanicalSeed.monsteraId)
+        #expect(corrReply.loggedActions.first?.amountMl == 237)
+
+        let calReply = try await client.sendChatTurn(
+            ChatTurnRequest(message: "My Calathea is next to a winter radiator", language: .pl)
+        )
+        #expect(calReply.actionCards.isEmpty)
+        #expect(!calReply.assistantMessage.contentText.contains("Fikus"))
+        #expect(!calReply.assistantMessage.contentText.lowercased().contains("brązow"))
     }
 }

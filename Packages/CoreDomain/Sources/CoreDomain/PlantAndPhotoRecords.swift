@@ -12,10 +12,10 @@ public enum PlantHealthStatus: String, CaseIterable, Codable, Hashable, Sendable
         case (.healthy, .pl): return "Świetna forma"
         case (.watch, .en): return "Check soil"
         case (.watch, .pl): return "Sprawdź ziemię"
-        case (.actionNeeded, .en): return "Ready for water"
-        case (.actionNeeded, .pl): return "Pora na podlewanie"
+        case (.actionNeeded, .en): return "Needs attention"
+        case (.actionNeeded, .pl): return "Wymaga uwagi"
         case (.urgent, .en): return "Needs care"
-        case (.urgent, .pl): return "Wymaga uwagi"
+        case (.urgent, .pl): return "Pilna opieka"
         }
     }
 }
@@ -155,6 +155,16 @@ public struct PlantRecord: Codable, Equatable, Hashable, Identifiable, Sendable 
                 careProfileJson = "{}"
             }
         }
+    }
+
+    /// Returns `true` only when a plant can safely accept a 1-tap quick-water button.
+    /// Recovering, watched, urgent, or paused-watering plants return `false`.
+    public var canQuickWater: Bool {
+        guard healthStatus != .watch, healthStatus != .urgent else { return false }
+        guard let profile = careProfile else { return false }
+        guard profile.activeRecoveryPlan == nil else { return false }
+        guard let volumeMl = profile.waterVolumeMl, volumeMl > 0 else { return false }
+        return true
     }
 }
 

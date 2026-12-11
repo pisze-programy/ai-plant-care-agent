@@ -251,6 +251,37 @@ public final class AppDatabase: Sendable {
         }
     }
 
+    /// Marks pending `water_check` proactive jobs for `plantId` as `completed` (Smart Silence).
+    public func completePendingWaterChecks(
+        plantId: String,
+        updatedAt: Int64 = Int64(Date().timeIntervalSince1970 * 1000)
+    ) async throws {
+        try await dbWriter.write { db in
+            try db.execute(
+                sql: """
+                UPDATE proactive_jobs
+                SET status = 'completed', updated_at = ?
+                WHERE plant_id = ? AND job_type = 'water_check' AND status = 'pending'
+                """,
+                arguments: [updatedAt, plantId]
+            )
+        }
+    }
+
+    /// Marks a logged local `care_actions` row as reverted so Care Journal & exports reflect removal.
+    public func markCareActionReverted(actionId: String, revertedAt: Int64) async throws {
+        try await dbWriter.write { db in
+            try db.execute(
+                sql: """
+                UPDATE care_actions
+                SET reverted_at = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                arguments: [revertedAt, revertedAt, actionId]
+            )
+        }
+    }
+
     public func upsertToolAudit(_ audit: ToolAuditRecord) async throws {
         try await dbWriter.write { db in
             try audit.save(db)

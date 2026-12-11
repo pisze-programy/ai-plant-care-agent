@@ -14,11 +14,17 @@ private actor WireCaptureTransport: HTTPTransport {
         let authorization: String?
     }
 
-    private var responses: [(Data, Int)]
+    private var planned: [Result<(Data, Int), Error>]
     private(set) var captures: [Capture] = []
 
     init(responses: [(String, Int)]) {
-        self.responses = responses.map { (Data($0.0.utf8), $0.1) }
+        self.planned = responses.map { .success((Data($0.0.utf8), $0.1)) }
+    }
+
+    init(results: [Result<(String, Int), Error>]) {
+        self.planned = results.map { res in
+            res.map { (Data($0.0.utf8), $0.1) }
+        }
     }
 
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
@@ -33,311 +39,20 @@ private actor WireCaptureTransport: HTTPTransport {
                 authorization: request.value(forHTTPHeaderField: "Authorization")
             )
         )
-        let next = responses.isEmpty ? (Data("{}".utf8), 200) : responses.removeFirst()
-        let url = request.url ?? URL(filePath: "/")
-        guard let http = HTTPURLResponse(url: url, statusCode: next.1, httpVersion: "HTTP/1.1", headerFields: nil) else {
-            throw SaviaError.serverUnavailable
+        let next = planned.isEmpty ? .success((Data("{}".utf8), 200)) : planned.removeFirst()
+        switch next {
+        case .success(let (data, status)):
+            let url = request.url ?? URL(filePath: "/")
+            guard let http = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: nil) else {
+                throw SaviaError.serverUnavailable
+            }
+            return (data, http)
+        case .failure(let error):
+            throw error
         }
-        return (next.0, http)
     }
 
     func allCaptures() -> [Capture] { captures }
-}
-
-private enum WireFixtures {
-    static let chatTurn = """
-    {
-      "run_id": "run_1",
-      "thread_id": "thr_1",
-      "state": "completed",
-      "replayed": false,
-      "degraded_to_tier1": false,
-      "assistant_message_id": "msg_99",
-      "response": {
-        "mode": "act_and_reply",
-        "language": "EN",
-        "assistant_message": "Your Monstera is ready for 500 ml today.",
-        "compact_summary": "Suggested 500 ml for Monstera.",
-        "clarification_chips": [
-          { "chip_id": "c1", "label": "Still damp", "payload_text": "Soil is still damp" }
-        ],
-        "action_cards": [
-          {
-            "card_id": "card_1",
-            "plant_id": "plt_monstera",
-            "title": "Water Monstera",
-            "subtitle": "Top 3 cm is dry",
-            "chips": [
-              { "label": "Watered 500 ml", "action_type": "water", "amount_ml": 500, "requires_photo": false }
-            ]
-          }
-        ],
-        "tool_receipts": [
-          {
-            "audit_id": "aud_7",
-            "tool_name": "schedule_proactive_check",
-            "summary_1line": "Reminder set · Dec 19",
-            "undoable": true
-          }
-        ],
-        "citations": [
-          { "title": "RHS", "url": "https://www.rhs.org.uk" }
-        ]
-      }
-    }
-    """
-
-    static let photoRetake = """
-    {
-      "photo_id": "img_10",
-      "kind": "onboarding",
-      "width": 1600,
-      "height": 1200,
-      "captured_at": 1765483200000,
-      "plant_id": null,
-      "room_id": null,
-      "deduplicated": false,
-      "onboarding": {
-        "status": "needs_retake",
-        "confidence": 0.2,
-        "plantId": null,
-        "threadId": null,
-        "auditId": null,
-        "proactiveJobId": null,
-        "suggestedNickname": null,
-        "speciesCommon": null,
-        "speciesScientific": null,
-        "careProfile": null,
-        "consumerMessage": "Please retake in brighter light.",
-        "clarificationChips": []
-      }
-    }
-    """
-
-    static let authResponse = """
-    {
-      "access_token": "jwt_1",
-      "expires_in": 900,
-      "refresh_token": "ref_1",
-      "device_id": "dev_1",
-      "user": {
-        "id": "usr_1",
-        "preferred_language": "pl",
-        "measurement_unit": "metric",
-        "reminder_time": "08:30",
-        "quiet_hours_start": "22:00",
-        "quiet_hours_end": "08:00",
-        "timezone": "Europe/Warsaw",
-        "has_active_subscription": false,
-        "ai_daily_quota": -1,
-        "created_at": 1765483200000,
-        "updated_at": 1765483200000
-      }
-    }
-    """
-
-    static let prefsResponse = """
-    {
-      "user": {
-        "id": "usr_1",
-        "preferred_language": "en",
-        "measurement_unit": "imperial",
-        "reminder_time": "09:00",
-        "quiet_hours_start": "22:00",
-        "quiet_hours_end": "08:00",
-        "timezone": "UTC",
-        "has_active_subscription": true,
-        "ai_daily_quota": 200,
-        "created_at": 1765483200000,
-        "updated_at": 1765483300000
-      }
-    }
-    """
-
-    static let flagsResponse = """
-    {
-      "flags": {
-        "ai_agent_enabled": true,
-        "ai_photo_onboarding_enabled": true,
-        "ai_proactive_crons_enabled": true,
-        "ai_expert_subagent_enabled": true,
-        "ai_web_search_enabled": true,
-        "ai_paywall_enabled": false,
-        "ai_provider": "gemini"
-      },
-      "entitlements": {
-        "has_active_subscription": false,
-        "is_unlimited_beta": true,
-        "daily_limit": 250
-      }
-    }
-    """
-
-    static let deleteResponse = """
-    {
-      "deleted": true,
-      "deleted_at_utc": "2026-12-11T21:00:00.000Z",
-      "r2_objects_purged": 4,
-      "cleanup_queued": false
-    }
-    """
-
-    static let dossierResponse = """
-    {
-      "room": {
-        "id": "rm_1",
-        "name": "Living Room",
-        "light_notes": "East window",
-        "placement_photo_id": null,
-        "updated_at": 1765483200000
-      },
-      "placement_photo": null,
-      "plants": [
-        {
-          "id": "plt_1",
-          "nickname": "Monstera",
-          "species_common": "Monstera",
-          "species_scientific": "Monstera deliciosa",
-          "health_status": "healthy",
-          "primary_photo_id": null,
-          "last_watered_at": null,
-          "next_check_at": null,
-          "paused_until": null,
-          "care_profile": { "water_volume_ml": 500 },
-          "updated_at": 1765483200000
-        }
-      ],
-      "recent_care": [],
-      "memory_summary": {
-        "room_notes": { "light": "Bright east light" },
-        "highlights": []
-      },
-      "upcoming_checks": []
-    }
-    """
-
-    static let actionLogResponse = """
-    {
-      "action": {
-        "id": "act_1",
-        "plant_id": "plt_1",
-        "room_id": "rm_1",
-        "action_type": "water",
-        "amount_ml": 400,
-        "summary_1line": "Watered 400 ml",
-        "source": "chat_chip",
-        "performed_at": 1765483200000
-      },
-      "audit_id": "aud_55"
-    }
-    """
-
-    static let actionLogReplayNullAudit = """
-    {
-      "action": {
-        "id": "act_1",
-        "plant_id": "plt_1",
-        "room_id": "rm_1",
-        "action_type": "water",
-        "amount_ml": 400,
-        "summary_1line": "Watered 400 ml",
-        "source": "chat_chip",
-        "performed_at": 1765483200000
-      },
-      "audit_id": null
-    }
-    """
-
-    static let chatTurnPolish = """
-    {
-      "run_id": "run_pl",
-      "thread_id": "thr_pl",
-      "state": "completed",
-      "replayed": false,
-      "degraded_to_tier1": false,
-      "assistant_message_id": "msg_pl",
-      "response": {
-        "mode": "escalate_expert",
-        "language": "PL",
-        "assistant_message": "Ziemia jest zbyt wilgotna.",
-        "compact_summary": "Wstrzymaj podlewanie.",
-        "clarification_chips": [],
-        "action_cards": [
-          {
-            "card_id": "card_pl",
-            "plant_id": "plt_ficus",
-            "title": "Plan ratunkowy",
-            "subtitle": "Przesusz podłoże",
-            "chips": [
-              { "label": "Ziemia wilgotna", "action_type": "soil_check", "amount_ml": null, "requires_photo": false }
-            ]
-          }
-        ],
-        "tool_receipts": [],
-        "citations": [
-          { "title": "RHS", "url": "https://www.rhs.org.uk" }
-        ]
-      }
-    }
-    """
-
-    static let undoResponse = """
-    {
-      "audit_id": "aud_55",
-      "undone": true,
-      "already_undone": false,
-      "entity_type": "care_action",
-      "entity_id": "act_1",
-      "restored_entity": { "plant_last_watered_at": null }
-    }
-    """
-
-    static let runPollResponse = """
-    {
-      "run_id": "run_88",
-      "thread_id": "thr_1",
-      "state": "completed",
-      "created_at": 1765483200000,
-      "completed_at": 1765483205000,
-      "response": null,
-      "assistant_message_id": null
-    }
-    """
-
-    static let billingVerifyResponse = """
-    {
-      "active": true,
-      "product_id": "com.piszeprogramy.savia.pro.monthly",
-      "original_transaction_id": "1000001",
-      "expires_at_utc": "2027-01-11T00:00:00.000Z",
-      "daily_quota": 200
-    }
-    """
-
-    static let syncPushResponse = """
-    {
-      "preferences_updated": true,
-      "applied_rooms": 0,
-      "applied_actions": 1,
-      "skipped_action_ids": [],
-      "applied_jobs": 0,
-      "server_time_ms": 1765483500000
-    }
-    """
-
-    static let syncPullResponse = """
-    {
-      "cursor": 1765483600000,
-      "has_more": false,
-      "changes": {
-        "user": null,
-        "rooms": [],
-        "plants": [],
-        "care_actions": [],
-        "proactive_jobs": []
-      }
-    }
-    """
 }
 
 @Suite("LiveAPIClient Wire Contract Tests")
@@ -572,5 +287,79 @@ struct LiveAPIWireContractTests {
         let captures = await transport.allCaptures()
         #expect(captures[1].authorization == "Bearer jwt_1")
         #expect(captures[3].authorization == nil)
+    }
+
+    @Test("LiveAPIClient auto-refreshes expired JWT once on 401 and fails fast offline with 0 retries")
+    func liveAutoRefreshAndOfflineFailFast() async throws {
+        let store = KeychainTokenStore(backend: .inMemory)
+        try await store.save(
+            StoredAuthTokens(accessToken: "expired-jwt", refreshToken: "refresh-1", expiresAt: 1, userId: "usr_1")
+        )
+        let refreshedAuth = """
+        { "access_token": "fresh-jwt", "expires_in": 900, "refresh_token": "refresh-2", "device_id": "dev_1" }
+        """
+        let transport = WireCaptureTransport(responses: [
+            ("{}", 401),
+            (refreshedAuth, 200),
+            (WireFixtures.runPollResponse, 200)
+        ])
+        let client = try makeLiveClient(transport: transport, tokenStore: store)
+
+        let run = try await client.pollRun("run_88")
+        #expect(run.id == "run_88")
+
+        let captures = await transport.allCaptures()
+        #expect(captures.count == 3)
+        #expect(captures[0].authorization == "Bearer expired-jwt")
+        #expect(captures[1].path == "/v1/auth/refresh")
+        #expect(captures[2].authorization == "Bearer fresh-jwt")
+
+        let offlineTransport = WireCaptureTransport(results: [
+            .failure(URLError(.notConnectedToInternet))
+        ])
+        let offlineClient = try makeLiveClient(transport: offlineTransport, tokenStore: store)
+        await #expect(throws: SaviaError.offline) {
+            _ = try await offlineClient.pollRun("run_88")
+        }
+        #expect(await offlineTransport.allCaptures().count == 1)
+    }
+
+    @Test("LiveAPIMappers preserves rich ActionCards, non-onboarding photo quality, promptGoal, and revertedActionId")
+    func richMappersParity() async throws {
+        let transport = WireCaptureTransport(responses: [
+            (WireFixtures.richChatResponse, 200),
+            (WireFixtures.chatPhotoBlurry, 201),
+            (WireFixtures.dossierWithGoal, 200),
+            (WireFixtures.undoResponse, 200)
+        ])
+        let client = try makeLiveClient(transport: transport)
+
+        let turn = try await client.sendChatTurn(ChatTurnRequest(plantId: "plt_1", message: "Help"))
+        #expect(turn.actionCards.count == 2)
+        #expect(turn.actionCards[0].steps.count == 1)
+        #expect(turn.actionCards[0].roomReassurance == "Neighbors look happy")
+        #expect(turn.actionCards[0].comparison?.earlierPhotoId == "p_old")
+        #expect(turn.actionCards[1].kind == .confirmationRequired)
+        #expect(turn.actionCards[1].confirmationActionId == "del_123")
+
+        let photo = try await client.ingestPhoto(
+            PhotoIngestRequest(
+                kind: .chatAttachment,
+                fullJPEGData: Data([0xFF, 0xD8, 0xFF, 0xE0]),
+                thumbJPEGData: Data([0xFF, 0xD8, 0xFF, 0xE0]),
+                sha256: String(repeating: "b", count: 64),
+                width: 1600,
+                height: 1200,
+                triggerOnboarding: false
+            )
+        )
+        #expect(photo.photoQuality == .blurry)
+        #expect(photo.retakeGuidance == "Hold steady in bright light.")
+
+        let dossier = try await client.fetchRoomJournal("rm_1")
+        #expect(dossier.upcomingChecks.first?.promptGoal == "Check top 3 cm")
+
+        let undone = try await client.undoTool("aud_55")
+        #expect(undone.revertedActionId == "act_1")
     }
 }

@@ -124,4 +124,63 @@ struct CoreDomainTests {
             }
         }
     }
+
+    @Test("PlantRecord.canQuickWater protects recovering, watched, urgent, and paused plants")
+    func pausedAndRecoveringPlantWaterSafety() {
+        let now: Int64 = 1_765_483_200_000
+        #expect(PlantHealthStatus.actionNeeded.consumerLabel(in: .en) == "Needs attention")
+        #expect(PlantHealthStatus.actionNeeded.consumerLabel(in: .pl) == "Wymaga uwagi")
+
+        let healthyMonstera = PlantRecord(
+            id: "p1",
+            userId: "u1",
+            nickname: "Monstera",
+            careProfile: BotanicalCareProfile(waterVolumeMl: 500, baseCheckIntervalDays: 8),
+            healthStatus: .actionNeeded,
+            createdAt: now,
+            updatedAt: now
+        )
+        #expect(healthyMonstera.canQuickWater == true)
+
+        let pausedPlant = PlantRecord(
+            id: "p2",
+            userId: "u1",
+            nickname: "Ficus",
+            careProfile: BotanicalCareProfile(waterVolumeMl: nil, baseCheckIntervalDays: 10),
+            healthStatus: .actionNeeded,
+            createdAt: now,
+            updatedAt: now
+        )
+        #expect(pausedPlant.canQuickWater == false)
+
+        let recoveringPlant = PlantRecord(
+            id: "p3",
+            userId: "u1",
+            nickname: "Ficus",
+            careProfile: BotanicalCareProfile(
+                waterVolumeMl: 300,
+                baseCheckIntervalDays: 10,
+                activeRecoveryPlan: ActiveRecoveryPlan(
+                    issue: "Overwatered",
+                    steps: ["Pause water"],
+                    nextReviewAtUTC: "2026-12-19T08:30:00Z"
+                )
+            ),
+            healthStatus: .healthy,
+            createdAt: now,
+            updatedAt: now
+        )
+        #expect(recoveringPlant.canQuickWater == false)
+
+        let watchedPlant = PlantRecord(
+            id: "p4",
+            userId: "u1",
+            nickname: "Calathea",
+            careProfile: BotanicalCareProfile(waterVolumeMl: 180, baseCheckIntervalDays: 5),
+            healthStatus: .watch,
+            createdAt: now,
+            updatedAt: now
+        )
+        #expect(watchedPlant.canQuickWater == false)
+    }
 }

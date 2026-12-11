@@ -82,11 +82,12 @@ public struct RoomNotificationGrouper: Sendable {
         guard !eligibleJobs.isEmpty else { return [] }
 
         let groupedByRoom = groupJobsByRoom(eligibleJobs, plantsById: plantsById)
+        let lookup = RoomLookup(plantsById: plantsById, roomsById: roomsById)
         let notifications = groupedByRoom.compactMap { roomId, roomJobs in
             buildRoomAlert(
                 roomId: roomId,
                 roomJobs: roomJobs,
-                lookup: RoomLookup(plantsById: plantsById, roomsById: roomsById),
+                lookup: lookup,
                 settings: settings
             )
         }
@@ -107,6 +108,55 @@ public struct RoomNotificationGrouper: Sendable {
             return "\(count) rośliny"
         }
         return "\(count) roślin"
+    }
+
+    /// Returns grammatical Polish verb for plant count (`.one` -> `czeka`, `.few` 2–4 -> `czekają`, `.many` 5+ -> `czeka`).
+    public static func polishWaitingVerb(for count: Int) -> String {
+        let mod10 = count % 10
+        let mod100 = count % 100
+        if count != 1 && (2 ... 4).contains(mod10) && !(12 ... 14).contains(mod100) {
+            return "czekają"
+        }
+        return "czeka"
+    }
+
+    /// Formats natural Polish locative room phrases (`w Salonie`, `w Sypialni`, `w Kuchni`, etc.).
+    public static func polishInRoomPhrase(_ roomName: String) -> String {
+        let normalized = roomName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        switch normalized {
+        case "living room", "salon":
+            return "w Salonie"
+        case "bedroom", "sypialnia":
+            return "w Sypialni"
+        case "kitchen", "kuchnia":
+            return "w Kuchni"
+        case "bathroom", "łazienka", "lazienka":
+            return "w Łazience"
+        case "office", "biuro":
+            return "w Biurze"
+        case "study", "gabinet":
+            return "w Gabinecie"
+        case "balcony", "balkon":
+            return "na Balkonie"
+        case "hallway", "przedpokój", "przedpokoj":
+            return "w Przedpokoju"
+        default:
+            return "(\(roomName))"
+        }
+    }
+
+    /// Localizes standard seeded room names cleanly into Polish for titles.
+    public static func localizedRoomTitle(_ roomName: String, language: AppLanguage) -> String {
+        guard language == .pl else { return roomName }
+        switch roomName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "living room": return "Salon"
+        case "bedroom": return "Sypialnia"
+        case "kitchen": return "Kuchnia"
+        case "bathroom": return "Łazienka"
+        case "office": return "Biuro"
+        case "balcony": return "Balkon"
+        default: return roomName
+        }
     }
 
     private func filterEligibleJobs(
@@ -155,23 +205,26 @@ public struct RoomNotificationGrouper: Sendable {
         guard let primaryPlant = orderedPlants.first else { return nil }
 
         let fallbackRoomName = settings.language == .pl ? "Moje rośliny" : "My Plants"
-        let roomName = lookup.roomsById[roomId]?.name ?? fallbackRoomName
+        let rawRoomName = lookup.roomsById[roomId]?.name ?? fallbackRoomName
+        let displayRoomName = Self.localizedRoomTitle(rawRoomName, language: settings.language)
+
         let rawDueDate = Date(timeIntervalSince1970: Double(max(earliestJob.dueAt, nowMs)) / 1000.0)
         let deliveryDate = settings.schedule.nextAllowedDeliveryDate(for: rawDueDate, alignToMorningReminder: true)
         let (title, body) = formatCalmCopy(
-            roomName: roomName,
+            roomName: displayRoomName,
             plants: orderedPlants,
             language: settings.language,
             unit: settings.unit
         )
 
+        let safeVolume = primaryPlant.canQuickWater ? primaryPlant.careProfile?.waterVolumeMl : nil
         return ScheduledRoomNotification(
             id: "savia.room.\(roomId)",
             roomId: roomId,
-            roomName: roomName,
+            roomName: displayRoomName,
             plantIds: orderedPlants.map(\.id),
             primaryPlantId: primaryPlant.id,
-            primaryAmountMl: primaryPlant.careProfile?.waterVolumeMl,
+            primaryAmountMl: safeVolume,
             title: title,
             body: body,
             deliverAt: deliveryDate
@@ -210,9 +263,11 @@ public struct RoomNotificationGrouper: Sendable {
             )
         case .pl:
             let countPhrase = Self.polishPlantCountPhrase(plants.count)
+            let verb = Self.polishWaitingVerb(for: plants.count)
+            let inRoom = Self.polishInRoomPhrase(roomName)
             return (
                 "Poranne przypomnienie · \(roomName)",
-                "\(countPhrase) w pokoju \(roomName) czeka dziś na krótkie spojrzenie (\(namesList))."
+                "\(countPhrase) \(inRoom) \(verb) dziś na krótkie spojrzenie (\(namesList))."
             )
         }
     }
@@ -224,7 +279,7 @@ public struct RoomNotificationGrouper: Sendable {
         unit: MeasurementUnit
     ) -> (title: String, body: String) {
         let volumeHint: String
-        if let volumeMl = plant.careProfile?.waterVolumeMl {
+        if plant.canQuickWater, let volumeMl = plant.careProfile?.waterVolumeMl, volumeMl > 0 {
             let formatted = unit.formatVolume(ml: volumeMl, language: language)
             volumeHint = language == .pl ? " · około \(formatted)" : " · about \(formatted)"
         } else {

@@ -126,15 +126,22 @@ enum LiveAPIMappers {
             updatedAt: nowMs
         )
 
+        let topLevelQuality = mapPhotoQuality(wire.photoQuality)
+
         guard let onboarding = wire.onboarding else {
-            return PhotoIngestResponse(photo: photo, photoQuality: .clear)
+            return PhotoIngestResponse(
+                photo: photo,
+                photoQuality: topLevelQuality,
+                retakeGuidance: wire.retakeGuidance
+            )
         }
 
         if onboarding.status == "needs_retake" {
+            let resolvedQuality = topLevelQuality == .clear ? .blurry : topLevelQuality
             return PhotoIngestResponse(
                 photo: photo,
-                photoQuality: .blurry,
-                retakeGuidance: onboarding.consumerMessage,
+                photoQuality: resolvedQuality,
+                retakeGuidance: wire.retakeGuidance ?? onboarding.consumerMessage,
                 candidates: [],
                 isLowConfidence: false
             )
@@ -156,8 +163,8 @@ enum LiveAPIMappers {
 
         return PhotoIngestResponse(
             photo: photo,
-            photoQuality: .clear,
-            retakeGuidance: nil,
+            photoQuality: topLevelQuality,
+            retakeGuidance: wire.retakeGuidance,
             candidates: candidates,
             isLowConfidence: onboarding.confidence < 0.85
         )
@@ -220,10 +227,12 @@ enum LiveAPIMappers {
         let confirmation = language == .pl
             ? "Usunięto wpis z dziennika pielęgnacji."
             : "Entry removed from your care journal."
+        let revertedActionId = wire.entityType == "care_action" ? wire.entityId : nil
         return UndoActionResponse(
             auditId: wire.auditId,
             undoneAt: nowMs,
             restoredPlant: restoredPlant,
+            revertedActionId: revertedActionId,
             consumerConfirmation: confirmation
         )
     }
@@ -291,7 +300,7 @@ enum LiveAPIMappers {
                 plantId: check.plantId,
                 jobType: check.jobType,
                 dueAt: check.dueAt,
-                promptGoal: check.plantName ?? "",
+                promptGoal: check.promptGoal ?? check.plantName ?? "",
                 status: check.status,
                 createdAt: check.dueAt,
                 updatedAt: check.dueAt
@@ -400,7 +409,7 @@ private extension LiveAPIMappers {
             )
         }
         for card in output.actionCards {
-            for (index, cardChip) in card.chips.enumerated() {
+            for (index, cardChip) in (card.chips ?? []).enumerated() {
                 chips.append(
                     ActionChip(
                         id: "\(card.cardId)-chip-\(index)",
@@ -424,6 +433,28 @@ private extension LiveAPIMappers {
         }
     }
 
+    static func mapPhotoQuality(_ raw: String?) -> OnboardingPhotoQuality {
+        switch raw?.lowercased() {
+        case "blurry": return .blurry
+        case "dark", "too_dark": return .tooDark
+        case "too_far": return .tooFar
+        default: return .clear
+        }
+    }
+
+    static func mapCardKind(_ card: WireActionCard, mode: String) -> ActionCardKind {
+        if card.kind == "confirmation_required" || card.confirmationActionId != nil {
+            return .confirmationRequired
+        }
+        if card.kind == "photo_comparison" {
+            return .photoComparison
+        }
+        if card.kind == "diagnosis_plan" || mode == "escalate_expert" || !(card.steps ?? []).isEmpty {
+            return .diagnosisPlan
+        }
+        return .careConfirmation
+    }
+
     static func mapActionCards(from output: WireAgentTurnOutput?) -> [ActionCard] {
         guard let output else { return [] }
         let isPolish = output.language.uppercased() == "PL"
@@ -435,10 +466,14 @@ private extension LiveAPIMappers {
         return output.actionCards.enumerated().map { index, card in
             ActionCard(
                 id: card.cardId,
-                kind: output.mode == "escalate_expert" ? .diagnosisPlan : .careConfirmation,
+                kind: mapCardKind(card, mode: output.mode),
                 title: card.title,
                 subtitle: card.subtitle,
-                sourceAttribution: index == 0 ? citationLine : nil
+                roomReassurance: card.roomReassurance,
+                steps: card.steps ?? [],
+                sourceAttribution: card.sourceAttribution ?? (index == 0 ? citationLine : nil),
+                comparison: card.comparison,
+                confirmationActionId: card.confirmationActionId
             )
         }
     }

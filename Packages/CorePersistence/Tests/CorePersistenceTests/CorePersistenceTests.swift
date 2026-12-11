@@ -238,4 +238,66 @@ struct CorePersistenceTests {
         #expect(fetchedRoom?.plantId == nil)
         #expect(fetchedRoom?.roomId == "r1")
     }
+
+    @Test("completePendingWaterChecks and markCareActionReverted update SQLite cleanly")
+    func completeWaterChecksAndMarkReverted() async throws {
+        let client = try DatabaseClient.inMemory()
+        let now: Int64 = 1_765_483_200_000
+
+        try await client.upsertUser(UserRecord(id: "u1", appleSub: "sub1", createdAt: now, updatedAt: now))
+        try await client.upsertRoom(RoomRecord(id: "r1", userId: "u1", name: "Living Room", createdAt: now, updatedAt: now))
+        try await client.upsertPlant(
+            PlantRecord(id: "p1", userId: "u1", roomId: "r1", nickname: "Monstera", createdAt: now, updatedAt: now)
+        )
+        try await client.upsertProactiveJob(
+            ProactiveJobRecord(
+                id: "j-water",
+                userId: "u1",
+                roomId: "r1",
+                plantId: "p1",
+                jobType: .waterCheck,
+                dueAt: now,
+                promptGoal: "Water check",
+                status: .pending,
+                createdAt: now,
+                updatedAt: now
+            )
+        )
+        try await client.upsertProactiveJob(
+            ProactiveJobRecord(
+                id: "j-photo",
+                userId: "u1",
+                roomId: "r1",
+                plantId: "p1",
+                jobType: .photoFollowup,
+                dueAt: now + 86_400_000,
+                promptGoal: "Leaf check",
+                status: .pending,
+                createdAt: now,
+                updatedAt: now
+            )
+        )
+        try await client.upsertCareAction(
+            CareActionRecord(
+                id: "act-1",
+                userId: "u1",
+                plantId: "p1",
+                roomId: "r1",
+                actionType: .water,
+                amountMl: 500,
+                summary1Line: "Watered 500 ml",
+                source: .chatChip,
+                performedAt: now,
+                updatedAt: now
+            )
+        )
+
+        try await client.completePendingWaterChecks("p1")
+        let remainingJobs = try await client.fetchUpcomingProactiveJobs("r1")
+        #expect(remainingJobs.map(\.id) == ["j-photo"])
+
+        try await client.markCareActionReverted("act-1", now + 5000)
+        let activeActions = try await client.fetchCareActions("p1", nil, 50)
+        #expect(activeActions.isEmpty)
+    }
 }

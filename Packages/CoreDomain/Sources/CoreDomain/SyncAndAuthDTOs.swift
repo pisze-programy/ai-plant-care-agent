@@ -13,6 +13,7 @@ public struct PhotoIngestRequest: Equatable, Hashable, Sendable {
     public var language: AppLanguage
     public var measurementUnit: MeasurementUnit
     public var idempotencyKey: String
+    public var sampleHint: String?
 
     public init(
         plantId: String? = nil,
@@ -26,7 +27,8 @@ public struct PhotoIngestRequest: Equatable, Hashable, Sendable {
         triggerOnboarding: Bool = false,
         language: AppLanguage = .en,
         measurementUnit: MeasurementUnit = .metric,
-        idempotencyKey: String = UUID().uuidString
+        idempotencyKey: String = UUID().uuidString,
+        sampleHint: String? = nil
     ) {
         self.plantId = plantId
         self.roomId = roomId
@@ -40,6 +42,7 @@ public struct PhotoIngestRequest: Equatable, Hashable, Sendable {
         self.language = language
         self.measurementUnit = measurementUnit
         self.idempotencyKey = idempotencyKey
+        self.sampleHint = sampleHint
     }
 }
 
@@ -145,12 +148,14 @@ public struct UndoActionResponse: Codable, Equatable, Hashable, Sendable {
     public var auditId: String
     public var undoneAt: Int64
     public var restoredPlant: PlantRecord?
+    public var revertedActionId: String?
     public var consumerConfirmation: String
 
     enum CodingKeys: String, CodingKey {
         case auditId = "audit_id"
         case undoneAt = "undone_at"
         case restoredPlant = "restored_plant"
+        case revertedActionId = "reverted_action_id"
         case consumerConfirmation = "consumer_confirmation"
     }
 
@@ -158,11 +163,13 @@ public struct UndoActionResponse: Codable, Equatable, Hashable, Sendable {
         auditId: String,
         undoneAt: Int64,
         restoredPlant: PlantRecord? = nil,
+        revertedActionId: String? = nil,
         consumerConfirmation: String
     ) {
         self.auditId = auditId
         self.undoneAt = undoneAt
         self.restoredPlant = restoredPlant
+        self.revertedActionId = revertedActionId
         self.consumerConfirmation = consumerConfirmation
     }
 }

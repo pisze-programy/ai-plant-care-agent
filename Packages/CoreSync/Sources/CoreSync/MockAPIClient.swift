@@ -21,17 +21,19 @@ public actor MockAPIClient {
     var photos: [String: PhotoRecord] = [:]
     var audits: [String: AuditEntry] = [:]
     var messageSequence: Int = 10
-    var ingestCounter: Int = 0
     var lastLoggedActionIdByPlant: [String: String] = [:]
 
-    public init(nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) {
+    public init(
+        nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000),
+        extraPlants: [PlantRecord] = []
+    ) {
         self.user = MockBotanicalSeed.makeDefaultUser(nowMs: nowMs)
         self.rooms = Dictionary(
             uniqueKeysWithValues: MockBotanicalSeed.makeDefaultRooms(nowMs: nowMs).map { ($0.id, $0) }
         )
-        self.plants = Dictionary(
-            uniqueKeysWithValues: MockBotanicalSeed.makeDefaultPlants(nowMs: nowMs).map { ($0.id, $0) }
-        )
+        var allPlants = MockBotanicalSeed.makeDefaultPlants(nowMs: nowMs)
+        allPlants.append(contentsOf: extraPlants)
+        self.plants = Dictionary(uniqueKeysWithValues: allPlants.map { ($0.id, $0) })
         self.careActions = MockBotanicalSeed.makeDefaultCareActions(nowMs: nowMs)
         self.proactiveJobs = MockBotanicalSeed.makeDefaultProactiveJobs(nowMs: nowMs)
     }
@@ -108,7 +110,7 @@ public actor MockAPIClient {
         return user
     }
 
-    // MARK: - Photo Ingestion & Batch Camera Onboarding
+    // MARK: - Photo Ingestion & Deterministic Species Identification
 
     func handlePhotoIngest(_ request: PhotoIngestRequest) -> PhotoIngestResponse {
         let nowMs = currentEpochMs()
@@ -133,15 +135,12 @@ public actor MockAPIClient {
         )
         photos[photoId] = record
 
-        let isBlurryMarker = request.fullJPEGData.count < 120
-            || String(data: request.fullJPEGData, encoding: .utf8)?.contains("BLURRY_PHOTO") == true
-        if isBlurryMarker {
-            let retakeText = request.language == .pl
-                ? "To zdjęcie wyszło trochę nieostre. Zrób proszę drugie bliżej liści w dziennym świetle."
-                : "That shot came out a little blurry. Please take one more photo closer to the leaves in bright light."
+        let quality = detectPhotoQuality(request: request)
+        if quality != .clear {
+            let retakeText = retakeMessage(for: quality, language: request.language)
             return PhotoIngestResponse(
                 photo: record,
-                photoQuality: .blurry,
+                photoQuality: quality,
                 retakeGuidance: retakeText,
                 candidates: [],
                 isLowConfidence: false
@@ -152,12 +151,11 @@ public actor MockAPIClient {
             return PhotoIngestResponse(photo: record, photoQuality: .clear)
         }
 
-        let currentIndex = ingestCounter
-        ingestCounter += 1
+        let preset = resolveSamplePreset(request: request)
         let candidates = MockBotanicalSeed.onboardingCandidates(
+            for: preset,
             language: request.language,
-            unit: request.measurementUnit,
-            sequenceIndex: currentIndex
+            unit: request.measurementUnit
         )
         return PhotoIngestResponse(
             photo: record,
@@ -210,7 +208,10 @@ public actor MockAPIClient {
             let days = Int64(existing.careProfile?.baseCheckIntervalDays ?? 8)
             existing.lastWateredAt = request.performedAt
             existing.nextCheckAt = request.performedAt + days * 86_400_000
-            existing.healthStatus = .healthy
+            if existing.healthStatus == .actionNeeded {
+                existing.healthStatus = .healthy
+            }
+            markWaterChecksCompleted(plantId: existing.id, nowMs: nowMs)
         }
         existing.updatedAt = nowMs
         plants[existing.id] = existing
@@ -254,14 +255,16 @@ public actor MockAPIClient {
             auditId: auditId,
             undoneAt: currentEpochMs(),
             restoredPlant: entry.previousPlant,
+            revertedActionId: entry.actionId,
             consumerConfirmation: message
         )
     }
 
     func buildRoomJournal(roomId: String) throws -> RoomJournalSnapshot {
-        guard let room = rooms[roomId] else {
+        guard var room = rooms[roomId] else {
             throw SaviaError.notFound
         }
+        room.name = localizedRoomName(roomId: roomId, language: user.preferredLanguage)
         let roomPlants = plants.values
             .filter { $0.roomId == roomId && $0.deletedAt == nil }
             .sorted { $0.nickname < $1.nickname }
@@ -321,7 +324,67 @@ public actor MockAPIClient {
         )
     }
 
+    func markWaterChecksCompleted(plantId: String, nowMs: Int64) {
+        for index in proactiveJobs.indices {
+            if proactiveJobs[index].plantId == plantId
+                && proactiveJobs[index].jobType == .waterCheck
+                && proactiveJobs[index].status == .pending {
+                proactiveJobs[index].status = .completed
+                proactiveJobs[index].updatedAt = nowMs
+            }
+        }
+    }
+
     func currentEpochMs() -> Int64 {
         Int64(Date().timeIntervalSince1970 * 1000)
+    }
+
+    private func detectPhotoQuality(request: PhotoIngestRequest) -> OnboardingPhotoQuality {
+        let hint = request.sampleHint?.lowercased() ?? ""
+        let rawText = String(data: request.fullJPEGData, encoding: .utf8)?.lowercased() ?? ""
+        if hint.contains("dark") || rawText.contains("dark_photo") {
+            return .tooDark
+        }
+        if hint.contains("blur") || rawText.contains("blurry_photo") || request.fullJPEGData.count < 120 {
+            return .blurry
+        }
+        return .clear
+    }
+
+    private func retakeMessage(for quality: OnboardingPhotoQuality, language: AppLanguage) -> String {
+        switch (quality, language) {
+        case (.tooDark, .pl):
+            return "To zdjęcie wyszło trochę zbyt ciemne. Zrób proszę drugie przy dziennym świetle bliżej liści."
+        case (.tooDark, .en):
+            return "That shot looks a little too dark. Please take one more photo in brighter light."
+        case (_, .pl):
+            return "To zdjęcie wyszło trochę nieostre. Zrób proszę drugie bliżej liści w dziennym świetle."
+        case (_, .en):
+            return "That shot came out a little blurry. Please take one more photo closer to the leaves in bright light."
+        }
+    }
+
+    private func resolveSamplePreset(request: PhotoIngestRequest) -> MockBotanicalSeed.SamplePreset {
+        let combined = [
+            request.sampleHint ?? "",
+            request.plantId ?? "",
+            String(data: request.fullJPEGData, encoding: .utf8) ?? ""
+        ]
+        .joined(separator: " ")
+        .lowercased()
+
+        if combined.contains("echeveria") || combined.contains("succulent") || combined.contains("sukulent") {
+            return .echeveria
+        }
+        if combined.contains("calathea") || combined.contains("kalatea") || combined.contains("orbifolia") {
+            return .calathea
+        }
+        if combined.contains("ficus") || combined.contains("fiddle") || combined.contains("fikus") {
+            return .ficus
+        }
+        if combined.contains("pothos") || combined.contains("epipremnum") {
+            return .pothos
+        }
+        return .monstera
     }
 }

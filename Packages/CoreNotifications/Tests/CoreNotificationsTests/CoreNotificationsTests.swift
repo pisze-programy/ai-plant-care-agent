@@ -113,13 +113,14 @@ struct CoreNotificationsTests {
         #expect(groupedPL.count == 2)
         let livingAlert = try #require(groupedPL.first { $0.roomId == MockBotanicalSeed.livingRoomId })
         #expect(livingAlert.plantIds.count == 2)
-        #expect(livingAlert.body.contains("2 rośliny"))
+        #expect(livingAlert.title == "Poranne przypomnienie · Salon")
+        #expect(livingAlert.body.contains("2 rośliny w Salonie czekają"))
+        #expect(!livingAlert.body.contains("w pokoju Living Room"))
 
         let bedroomAlert = try #require(groupedPL.first { $0.roomId == MockBotanicalSeed.bedroomId })
         #expect(bedroomAlert.plantIds == [MockBotanicalSeed.succulentId])
         #expect(bedroomAlert.body.contains("45 ml"))
 
-        // Smart Silence: zero pending jobs -> zero notifications.
         let silent = grouper.buildGroupedNotifications(
             jobs: [],
             plants: plants,
@@ -129,13 +130,57 @@ struct CoreNotificationsTests {
         #expect(silent.isEmpty)
     }
 
-    @Test("Polish plant pluralization handles all CLDR cardinal forms")
+    @Test("RoomNotificationGrouper formats Imperial volumes as fl oz and omits paused water volume")
+    func imperialNotificationVolumeAndPausedSafety() {
+        let now = Date(timeIntervalSince1970: 1_765_440_000)
+        let nowMs = Int64(now.timeIntervalSince1970 * 1000)
+        let schedule = QuietHoursSchedule(
+            reminderTimeHHMM: "08:30",
+            quietStartHHMM: "22:00",
+            quietEndHHMM: "08:00",
+            timezoneIdentifier: "UTC"
+        )
+        let rooms = MockBotanicalSeed.makeDefaultRooms(nowMs: nowMs)
+        let plants = MockBotanicalSeed.makeDefaultPlants(nowMs: nowMs)
+        let job = ProactiveJobRecord(
+            id: "j-imp",
+            userId: MockBotanicalSeed.userId,
+            roomId: MockBotanicalSeed.bedroomId,
+            plantId: MockBotanicalSeed.succulentId,
+            jobType: .waterCheck,
+            dueAt: nowMs + 3_600_000,
+            promptGoal: "Check Succulent",
+            status: .pending,
+            createdAt: nowMs,
+            updatedAt: nowMs
+        )
+        let alerts = RoomNotificationGrouper().buildGroupedNotifications(
+            jobs: [job],
+            plants: plants,
+            rooms: rooms,
+            settings: RoomNotificationSettings(language: .en, unit: .imperial, schedule: schedule, now: now)
+        )
+        #expect(alerts.first?.body.contains("1.5 fl oz") == true)
+    }
+
+    @Test("Polish plant pluralization, verb agreement, and locative room names are natural")
     func polishPluralForms() {
         #expect(RoomNotificationGrouper.polishPlantCountPhrase(1) == "1 roślina")
         #expect(RoomNotificationGrouper.polishPlantCountPhrase(2) == "2 rośliny")
         #expect(RoomNotificationGrouper.polishPlantCountPhrase(5) == "5 roślin")
         #expect(RoomNotificationGrouper.polishPlantCountPhrase(22) == "22 rośliny")
         #expect(RoomNotificationGrouper.polishPlantCountPhrase(25) == "25 roślin")
+
+        #expect(RoomNotificationGrouper.polishWaitingVerb(for: 1) == "czeka")
+        #expect(RoomNotificationGrouper.polishWaitingVerb(for: 2) == "czekają")
+        #expect(RoomNotificationGrouper.polishWaitingVerb(for: 4) == "czekają")
+        #expect(RoomNotificationGrouper.polishWaitingVerb(for: 5) == "czeka")
+        #expect(RoomNotificationGrouper.polishWaitingVerb(for: 12) == "czeka")
+        #expect(RoomNotificationGrouper.polishWaitingVerb(for: 22) == "czekają")
+
+        #expect(RoomNotificationGrouper.polishInRoomPhrase("Living Room") == "w Salonie")
+        #expect(RoomNotificationGrouper.polishInRoomPhrase("Bedroom") == "w Sypialni")
+        #expect(RoomNotificationGrouper.polishInRoomPhrase("Kitchen") == "w Kuchni")
     }
 
     @Test("ActionNotificationHandler logs online and queues offline when network fails")

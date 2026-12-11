@@ -41,6 +41,8 @@ public struct DatabaseClient: Sendable {
 
     public var upsertProactiveJob: @Sendable (ProactiveJobRecord) async throws -> Void
     public var fetchUpcomingProactiveJobs: @Sendable (_ roomId: String?) async throws -> [ProactiveJobRecord]
+    public var completePendingWaterChecks: @Sendable (_ plantId: String) async throws -> Void = { _ in }
+    public var markCareActionReverted: @Sendable (_ actionId: String, _ revertedAt: Int64) async throws -> Void = { _, _ in }
 
     public var upsertToolAudit: @Sendable (ToolAuditRecord) async throws -> Void
     public var upsertDevicePushToken: @Sendable (DevicePushTokenRecord) async throws -> Void
@@ -80,6 +82,8 @@ extension DatabaseClient {
             upsertRun: { try await database.upsertRun($0) },
             upsertProactiveJob: { try await database.upsertProactiveJob($0) },
             fetchUpcomingProactiveJobs: { try await database.fetchUpcomingProactiveJobs(roomId: $0) },
+            completePendingWaterChecks: { try await database.completePendingWaterChecks(plantId: $0) },
+            markCareActionReverted: { try await database.markCareActionReverted(actionId: $0, revertedAt: $1) },
             upsertToolAudit: { try await database.upsertToolAudit($0) },
             upsertDevicePushToken: { try await database.upsertDevicePushToken($0) },
             upsertDeletionJob: { try await database.upsertDeletionJob($0) },
@@ -133,6 +137,8 @@ extension DatabaseClient: DependencyKey {
                 upsertRun: { _ in throw SaviaError.persistenceFailure(reason: "Database unavailable") },
                 upsertProactiveJob: { _ in throw SaviaError.persistenceFailure(reason: "Database unavailable") },
                 fetchUpcomingProactiveJobs: { _ in throw SaviaError.persistenceFailure(reason: "Database unavailable") },
+                completePendingWaterChecks: { _ in throw SaviaError.persistenceFailure(reason: "Database unavailable") },
+                markCareActionReverted: { _, _ in throw SaviaError.persistenceFailure(reason: "Database unavailable") },
                 upsertToolAudit: { _ in throw SaviaError.persistenceFailure(reason: "Database unavailable") },
                 upsertDevicePushToken: { _ in throw SaviaError.persistenceFailure(reason: "Database unavailable") },
                 upsertDeletionJob: { _ in throw SaviaError.persistenceFailure(reason: "Database unavailable") },

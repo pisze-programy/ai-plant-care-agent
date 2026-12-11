@@ -145,15 +145,27 @@ struct WireActionCardChip: Decodable, Sendable {
 struct WireActionCard: Decodable, Sendable {
     let cardId: String
     let plantId: String
+    let kind: String?
     let title: String
     let subtitle: String
-    let chips: [WireActionCardChip]
+    let roomReassurance: String?
+    let steps: [DiagnosisStep]?
+    let sourceAttribution: String?
+    let comparison: PhotoComparisonPayload?
+    let confirmationActionId: String?
+    let chips: [WireActionCardChip]?
 
     enum CodingKeys: String, CodingKey {
         case cardId = "card_id"
         case plantId = "plant_id"
+        case kind
         case title
         case subtitle
+        case roomReassurance = "room_reassurance"
+        case steps
+        case sourceAttribution = "source_attribution"
+        case comparison
+        case confirmationActionId = "confirmation_action_id"
         case chips
     }
 }
@@ -243,6 +255,8 @@ struct WirePhotoIngestResponse: Decodable, Sendable {
     let plantId: String?
     let roomId: String?
     let deduplicated: Bool
+    let photoQuality: String?
+    let retakeGuidance: String?
     let onboarding: WirePhotoOnboardingResult?
 
     enum CodingKeys: String, CodingKey {
@@ -254,6 +268,8 @@ struct WirePhotoIngestResponse: Decodable, Sendable {
         case plantId = "plant_id"
         case roomId = "room_id"
         case deduplicated
+        case photoQuality = "photo_quality"
+        case retakeGuidance = "retake_guidance"
         case onboarding
     }
 }
@@ -426,6 +442,7 @@ struct WireDossierUpcomingCheck: Decodable, Sendable {
     let plantName: String?
     let jobType: ProactiveJobType
     let dueAt: Int64
+    let promptGoal: String?
     let status: ProactiveJobStatus
 
     enum CodingKeys: String, CodingKey {
@@ -434,6 +451,7 @@ struct WireDossierUpcomingCheck: Decodable, Sendable {
         case plantName = "plant_name"
         case jobType = "job_type"
         case dueAt = "due_at"
+        case promptGoal = "prompt_goal"
         case status
     }
 }

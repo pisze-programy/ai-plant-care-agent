@@ -303,8 +303,9 @@ private extension LiveAPIClient {
     }
 
     func sendGet<Response: Decodable>(path: String, requiresAuth: Bool = true) async throws -> Response {
-        let request = try await buildRequest(path: path, method: "GET", bodyData: nil, requiresAuth: requiresAuth)
-        let data = try await executeWithBoundedRetry(request)
+        let data = try await sendWithAutoRefresh(requiresAuth: requiresAuth) {
+            try await buildRequest(path: path, method: "GET", bodyData: nil, requiresAuth: requiresAuth)
+        }
         return try decodeResponse(Response.self, from: data)
     }
 
@@ -318,16 +319,17 @@ private extension LiveAPIClient {
         unitOverride: MeasurementUnit? = nil
     ) async throws -> Response {
         let encodedBody = try JSONEncoder().encode(body)
-        let request = try await buildRequest(
-            path: path,
-            method: method,
-            bodyData: encodedBody,
-            requiresAuth: requiresAuth,
-            idempotencyKey: idempotencyKey,
-            languageOverride: languageOverride,
-            unitOverride: unitOverride
-        )
-        let data = try await executeWithBoundedRetry(request)
+        let data = try await sendWithAutoRefresh(requiresAuth: requiresAuth) {
+            try await buildRequest(
+                path: path,
+                method: method,
+                bodyData: encodedBody,
+                requiresAuth: requiresAuth,
+                idempotencyKey: idempotencyKey,
+                languageOverride: languageOverride,
+                unitOverride: unitOverride
+            )
+        }
         return try decodeResponse(Response.self, from: data)
     }
 
@@ -336,14 +338,16 @@ private extension LiveAPIClient {
         method: String,
         requiresAuth: Bool = true
     ) async throws -> Response {
-        let request = try await buildRequest(path: path, method: method, bodyData: nil, requiresAuth: requiresAuth)
-        let data = try await executeWithBoundedRetry(request)
+        let data = try await sendWithAutoRefresh(requiresAuth: requiresAuth) {
+            try await buildRequest(path: path, method: method, bodyData: nil, requiresAuth: requiresAuth)
+        }
         return try decodeResponse(Response.self, from: data)
     }
 
     func sendEmptyResponse(path: String, method: String, requiresAuth: Bool = true) async throws {
-        let request = try await buildRequest(path: path, method: method, bodyData: nil, requiresAuth: requiresAuth)
-        _ = try await executeWithBoundedRetry(request)
+        _ = try await sendWithAutoRefresh(requiresAuth: requiresAuth) {
+            try await buildRequest(path: path, method: method, bodyData: nil, requiresAuth: requiresAuth)
+        }
     }
 
     func sendEmptyResponse<Body: Encodable>(
@@ -353,13 +357,67 @@ private extension LiveAPIClient {
         requiresAuth: Bool = true
     ) async throws {
         let encodedBody = try JSONEncoder().encode(body)
-        let request = try await buildRequest(path: path, method: method, bodyData: encodedBody, requiresAuth: requiresAuth)
-        _ = try await executeWithBoundedRetry(request)
+        _ = try await sendWithAutoRefresh(requiresAuth: requiresAuth) {
+            try await buildRequest(path: path, method: method, bodyData: encodedBody, requiresAuth: requiresAuth)
+        }
     }
 
     func downloadRaw(path: String) async throws -> Data {
-        let request = try await buildRequest(path: path, method: "GET", bodyData: nil, requiresAuth: true)
-        return try await executeWithBoundedRetry(request)
+        try await sendWithAutoRefresh(requiresAuth: true) {
+            try await buildRequest(path: path, method: "GET", bodyData: nil, requiresAuth: true)
+        }
+    }
+
+    /// Executes an authenticated request and refreshes an expired 15m JWT AT MOST ONCE on HTTP 401.
+    func sendWithAutoRefresh(
+        requiresAuth: Bool,
+        makeRequest: () async throws -> URLRequest
+    ) async throws -> Data {
+        let initialRequest = try await makeRequest()
+        do {
+            return try await executeWithBoundedRetry(initialRequest)
+        } catch SaviaError.unauthorized where requiresAuth {
+            guard await attemptSingleTokenRefresh() else {
+                throw SaviaError.unauthorized
+            }
+            let retriedRequest = try await makeRequest()
+            return try await executeWithBoundedRetry(retriedRequest)
+        }
+    }
+
+    func attemptSingleTokenRefresh() async -> Bool {
+        guard let existing = await tokenStore.load(), !existing.refreshToken.isEmpty else {
+            return false
+        }
+        do {
+            let bodyData = try JSONEncoder().encode(
+                WireRefreshSessionRequest(refreshToken: existing.refreshToken)
+            )
+            let refreshReq = try await buildRequest(
+                path: "/v1/auth/refresh",
+                method: "POST",
+                bodyData: bodyData,
+                requiresAuth: false
+            )
+            let data = try await executeWithBoundedRetry(refreshReq)
+            let wire = try decodeResponse(WireAuthResponse.self, from: data)
+            let session = LiveAPIMappers.mapAuthSession(
+                wire,
+                fallbackUserId: existing.userId,
+                nowMs: nowEpochMs()
+            )
+            try await tokenStore.save(
+                StoredAuthTokens(
+                    accessToken: session.accessToken,
+                    refreshToken: session.refreshToken,
+                    expiresAt: session.expiresAt,
+                    userId: session.user.id
+                )
+            )
+            return true
+        } catch {
+            return false
+        }
     }
 
     func buildRequest(
@@ -419,6 +477,9 @@ private extension LiveAPIClient {
                 throw saviaError
             } catch is CancellationError {
                 throw CancellationError()
+            } catch let urlError as URLError where isOfflineURLError(urlError) {
+                // Fail fast with 0 retries when offline so actions queue immediately.
+                throw SaviaError.offline
             } catch {
                 if attempt < retryPolicy.maxRetries {
                     attempt += 1
@@ -454,14 +515,18 @@ private extension LiveAPIClient {
         }
     }
 
+    func isOfflineURLError(_ error: URLError) -> Bool {
+        switch error.code {
+        case .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed:
+            return true
+        default:
+            return false
+        }
+    }
+
     func mapTransportError(_ error: Error) -> SaviaError {
-        if let urlError = error as? URLError {
-            switch urlError.code {
-            case .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed:
-                return .offline
-            default:
-                return .serverUnavailable
-            }
+        if let urlError = error as? URLError, isOfflineURLError(urlError) {
+            return .offline
         }
         return .serverUnavailable
     }

@@ -127,50 +127,68 @@ extension SettingsView {
     }
 
     func deleteAccountSheet(strings: SaviaStrings) -> some View {
-        VStack(alignment: .leading, spacing: SaviaSpacing.md) {
-            Text(strings.deleteConfirmTitle)
-                .font(SaviaTypography.displaySheetTitle)
-                .foregroundStyle(SaviaColors.terracottaPrimary)
-            Text(strings.deleteConfirmBody)
-                .font(SaviaTypography.uiBody)
-                .foregroundStyle(SaviaColors.inkSecondary)
-
-            Spacer(minLength: 0)
-
-            if store.isSignedIn && store.isLiveAPIMode {
-                Text(strings.settingsDeleteFreshConfirmHint)
-                    .font(SaviaTypography.uiCaption)
+        ScrollView {
+            VStack(alignment: .leading, spacing: SaviaSpacing.md) {
+                Text(strings.deleteConfirmTitle)
+                    .font(SaviaTypography.displaySheetTitle)
+                    .foregroundStyle(SaviaColors.terracottaPrimary)
+                Text(strings.deleteConfirmBody)
+                    .font(SaviaTypography.uiBody)
                     .foregroundStyle(SaviaColors.inkSecondary)
 
-                SignInWithAppleButton(.continue) { request in
-                    request.requestedScopes = []
-                } onCompletion: { result in
-                    switch result {
-                    case let .success(authorization):
-                        guard let credential = authorization.credential as? ASAuthorizationAppleIDCredential,
-                              let payload = AppleSignInCredentialPayload(credential: credential) else {
-                            store.send(.appleSignInFailed(.accountDeletionRequiresFreshSignIn))
-                            return
-                        }
-                        store.send(.confirmDeleteAccountWithFreshToken(payload.identityToken))
-                    case .failure:
-                        store.send(.appleSignInFailed(.accountDeletionRequiresFreshSignIn))
+                if let sheetError = store.deleteSheetErrorMessage {
+                    HStack(spacing: SaviaSpacing.sm) {
+                        Image(systemName: "exclamationmark.circle")
+                            .foregroundStyle(SaviaColors.terracottaPrimary)
+                        Text(sheetError)
+                            .font(SaviaTypography.uiCaption)
+                            .foregroundStyle(SaviaColors.inkPrimary)
                     }
+                    .padding(SaviaSpacing.md)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        SaviaColors.terracottaTint,
+                        in: RoundedRectangle(cornerRadius: SaviaRadius.md, style: .continuous)
+                    )
                 }
-                .signInWithAppleButtonStyle(.black)
-                .frame(height: 46)
-                .clipShape(Capsule())
-            } else {
-                SaviaPrimaryButton(strings.deleteConfirmAction, systemImage: "trash", tone: .destructive) {
-                    store.send(.confirmDeleteAccountTapped)
-                }
-            }
 
-            SaviaSecondaryButton(strings.cancelButton) {
-                store.send(.dismissSheets)
+                if store.isSignedIn && store.isLiveAPIMode {
+                    Text(strings.settingsDeleteFreshConfirmHint)
+                        .font(SaviaTypography.uiCaption)
+                        .foregroundStyle(SaviaColors.inkSecondary)
+
+                    SignInWithAppleButton(.continue) { request in
+                        request.requestedScopes = []
+                    } onCompletion: { result in
+                        switch result {
+                        case let .success(authorization):
+                            guard let credential = authorization.credential as? ASAuthorizationAppleIDCredential,
+                                  let payload = AppleSignInCredentialPayload(credential: credential) else {
+                                store.send(.appleSignInFailed(.accountDeletionRequiresFreshSignIn))
+                                return
+                            }
+                            store.send(.confirmDeleteAccountWithFreshToken(payload.identityToken))
+                        case .failure:
+                            store.send(.appleSignInFailed(.accountDeletionRequiresFreshSignIn))
+                        }
+                    }
+                    .signInWithAppleButtonStyle(.black)
+                    .frame(height: 46)
+                    .clipShape(Capsule())
+                    .disabled(store.isDeletingAccount)
+                } else {
+                    SaviaPrimaryButton(strings.deleteConfirmAction, systemImage: "trash", tone: .destructive) {
+                        store.send(.confirmDeleteAccountTapped)
+                    }
+                    .disabled(store.isDeletingAccount)
+                }
+
+                SaviaSecondaryButton(strings.cancelButton) {
+                    store.send(.dismissSheets)
+                }
             }
+            .padding(SaviaSpacing.xl)
         }
-        .padding(SaviaSpacing.xl)
         .background(SaviaColors.canvasCeramic.ignoresSafeArea())
     }
 

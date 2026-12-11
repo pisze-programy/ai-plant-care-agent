@@ -77,13 +77,16 @@ struct SaviaApp: App {
         }
         if args.contains("--open-journal") {
             let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
-            if let livingRoom = MockBotanicalSeed.makeDefaultRooms(nowMs: nowMs).first {
+            let language = store.language
+            if let livingRoom = MockBotanicalSeed.makeDefaultRooms(nowMs: nowMs, language: language).first {
                 store.send(.roomsFeed(.delegate(.openRoomJournal(livingRoom))))
             }
         }
         if args.contains("--open-ficus-help") {
             let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
-            let plants = MockBotanicalSeed.makeDefaultPlants(nowMs: nowMs)
+            let language = store.language
+            let unit = store.unit
+            let plants = MockBotanicalSeed.makeDefaultPlants(nowMs: nowMs, language: language, unit: unit)
             if let ficus = plants.first(where: { $0.id == MockBotanicalSeed.ficusId }) {
                 store.send(.roomsFeed(.delegate(.openPlantChat(ficus))))
             }

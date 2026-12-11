@@ -1,10 +1,12 @@
 import ComposableArchitecture
 import CoreDomain
 import DesignSystem
+import PhotosUI
 import SwiftUI
 
 public struct AgentChatView: View {
     @Bindable var store: StoreOf<AgentChatFeature>
+    @State var composerPhotoItem: PhotosPickerItem?
 
     public init(store: StoreOf<AgentChatFeature>) {
         self.store = store
@@ -12,60 +14,68 @@ public struct AgentChatView: View {
 
     public var body: some View {
         let strings = SaviaStrings(store.language)
-        ZStack(alignment: .bottom) {
-            VStack(spacing: 0) {
-                topHeaderBar(strings: strings)
-                scopePickerStrip(strings: strings)
+        VStack(spacing: 0) {
+            topHeaderBar(strings: strings)
+            scopePickerStrip(strings: strings)
 
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        VStack(spacing: SaviaSpacing.md) {
-                            dateDivider(strings: strings)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(spacing: SaviaSpacing.md) {
+                        dateDivider(strings: strings)
 
-                            if store.hasPendingOfflineSync {
-                                offlineStatusPill(strings: strings)
-                            }
+                        if store.hasPendingOfflineSync {
+                            offlineStatusPill(strings: strings)
+                        }
 
-                            if store.items.isEmpty {
-                                emptyChatPrompts(strings: strings)
-                            } else {
-                                ForEach(store.items) { item in
-                                    timelineRow(item: item, strings: strings)
-                                        .id(item.id)
-                                }
-                            }
-
-                            if store.inFlightRunID != nil {
-                                thinkingIndicator(strings: strings)
-                            }
-
-                            if let retry = store.pendingRetry {
-                                errorRetryBanner(retry: retry, strings: strings)
+                        if store.items.isEmpty {
+                            emptyChatPrompts(strings: strings)
+                        } else {
+                            ForEach(store.items) { item in
+                                timelineRow(item: item, strings: strings)
+                                    .id(item.id)
                             }
                         }
-                        .padding(.horizontal, SaviaSpacing.lg)
-                        .padding(.top, SaviaSpacing.sm)
-                        .padding(.bottom, SaviaSpacing.composerBottomInset + 90)
+
+                        if store.inFlightRunID != nil {
+                            thinkingIndicator(strings: strings)
+                        }
+
+                        if let retry = store.pendingRetry {
+                            errorRetryBanner(retry: retry, strings: strings)
+                        }
                     }
-                    .onChange(of: store.items.count) { _, _ in
-                        if let lastId = store.items.last?.id {
-                            withAnimation(.easeOut(duration: 0.2)) {
-                                proxy.scrollTo(lastId, anchor: .bottom)
-                            }
+                    .padding(.horizontal, SaviaSpacing.lg)
+                    .padding(.top, SaviaSpacing.sm)
+                    .padding(.bottom, SaviaSpacing.lg)
+                }
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    floatingComposerInset(strings: strings)
+                }
+                .onChange(of: store.items.count) { _, _ in
+                    if let lastId = store.items.last?.id {
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            proxy.scrollTo(lastId, anchor: .bottom)
                         }
                     }
                 }
             }
-            .background(SaviaColors.canvasCeramic.ignoresSafeArea())
-
-            floatingComposer(strings: strings)
         }
+        .background(SaviaColors.canvasCeramic.ignoresSafeArea())
         .task {
             store.send(.onAppear)
         }
+        .onChange(of: composerPhotoItem) { _, newValue in
+            guard let item = newValue else { return }
+            composerPhotoItem = nil
+            Task {
+                if let data = try? await item.loadTransferable(type: Data.self) {
+                    store.send(.photoAttachmentSubmitted(data, caption: nil))
+                }
+            }
+        }
         .sheet(item: $store.scope(state: \.quickCareSheet, action: \.quickCareSheet)) { sheetStore in
             QuickCareSheetView(store: sheetStore)
-                .presentationDetents([.medium])
+                .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
         .sheet(
@@ -93,7 +103,7 @@ public struct AgentChatView: View {
         let subtitle: String
         switch store.conversationScope {
         case let .singlePlant(plant):
-            title = plant.nickname
+            title = strings.localizedPlantName(plant.nickname)
             subtitle = store.currentRoom.map { strings.localizedRoomName($0.name) } ?? strings.homeTitle
         case let .wholeRoom(room):
             title = strings.localizedRoomName(room.name)
@@ -175,7 +185,7 @@ public struct AgentChatView: View {
                             }
                             return false
                         }()
-                        SaviaRoomChip(title: plant.nickname, isSelected: isSelected) {
+                        SaviaRoomChip(title: strings.localizedPlantName(plant.nickname), isSelected: isSelected) {
                             store.send(.selectScope(.singlePlant(plant)))
                         }
                     }
@@ -256,47 +266,14 @@ public struct AgentChatView: View {
     private func timelineRow(item: ChatTimelineItem, strings: SaviaStrings) -> some View {
         switch item.kind {
         case let .assistantMessage(text, quickChips, actionCards, quietChanges):
-            VStack(alignment: .leading, spacing: SaviaSpacing.sm) {
-                SaviaWhiteCard(cornerRadius: SaviaRadius.lg, padding: SaviaSpacing.lg) {
-                    VStack(alignment: .leading, spacing: SaviaSpacing.md) {
-                        Text(text)
-                            .font(SaviaTypography.uiBody)
-                            .foregroundStyle(SaviaColors.inkPrimary)
-                            .saviaTabularNumerals()
-                            .fixedSize(horizontal: false, vertical: true)
-
-                        if !quickChips.isEmpty {
-                            SaviaFlowLayout(horizontalSpacing: SaviaSpacing.sm, verticalSpacing: SaviaSpacing.sm) {
-                                ForEach(quickChips) { chip in
-                                    quickChipButton(chip: chip)
-                                }
-                            }
-                        }
-
-                        ForEach(quietChanges) { change in
-                            Divider().overlay(SaviaColors.borderDivider)
-                            quietChangeRow(change: change, strings: strings)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .frame(maxWidth: 340, alignment: .leading)
-
-                ForEach(actionCards) { card in
-                    AgentChatActionCardView(
-                        itemId: item.id,
-                        card: card,
-                        language: store.language,
-                        onToggleStep: { stepId in
-                            store.send(.toggleDiagnosisStep(itemId: item.id, cardId: card.id, stepId: stepId))
-                        },
-                        onConfirmDestructive: { confirmed in
-                            store.send(.confirmationCardTapped(itemId: item.id, cardId: card.id, confirmed: confirmed))
-                        }
-                    )
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            assistantMessageView(
+                itemId: item.id,
+                text: text,
+                quickChips: quickChips,
+                actionCards: actionCards,
+                quietChanges: quietChanges,
+                strings: strings
+            )
 
         case let .userMessage(text):
             HStack {
@@ -312,25 +289,8 @@ public struct AgentChatView: View {
                     )
             }
 
-        case let .userPhoto(_, imageData, caption):
-            HStack {
-                Spacer(minLength: 56)
-                VStack(alignment: .leading, spacing: SaviaSpacing.sm) {
-                    BotanicalPortraitView(subject: .monstera, imageData: imageData)
-                        .frame(width: 210, height: 158)
-                        .clipShape(RoundedRectangle(cornerRadius: SaviaRadius.md, style: .continuous))
-                    if let caption, !caption.isEmpty {
-                        Text(caption)
-                            .font(SaviaTypography.uiBody)
-                            .foregroundStyle(SaviaColors.inkPrimary)
-                    }
-                }
-                .padding(SaviaSpacing.sm)
-                .background(
-                    SaviaColors.surfaceRecessed,
-                    in: RoundedRectangle(cornerRadius: SaviaRadius.lg, style: .continuous)
-                )
-            }
+        case let .userPhoto(photoId, imageData, caption):
+            userPhotoBubble(photoId: photoId, imageData: imageData, caption: caption)
 
         case let .loggedWhisper(summaryText, quietChange, isOfflineQueued):
             HStack(spacing: 6) {
@@ -344,10 +304,7 @@ public struct AgentChatView: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 7)
-            .background(
-                isOfflineQueued ? SaviaColors.ochreTint : SaviaColors.sageTint,
-                in: Capsule()
-            )
+            .background(isOfflineQueued ? SaviaColors.ochreTint : SaviaColors.sageTint, in: Capsule())
             .onLongPressGesture {
                 if let quietChange, !quietChange.isUndone {
                     store.send(.quietChangeTapped(quietChange))
@@ -356,9 +313,90 @@ public struct AgentChatView: View {
         }
     }
 
+    private func assistantMessageView(
+        itemId: String,
+        text: String,
+        quickChips: [ActionChip],
+        actionCards: [ActionCard],
+        quietChanges: [QuietChangeReference],
+        strings: SaviaStrings
+    ) -> some View {
+        VStack(alignment: .leading, spacing: SaviaSpacing.sm) {
+            SaviaWhiteCard(cornerRadius: SaviaRadius.lg, padding: SaviaSpacing.lg) {
+                VStack(alignment: .leading, spacing: SaviaSpacing.md) {
+                    Text(text)
+                        .font(SaviaTypography.uiBody)
+                        .foregroundStyle(SaviaColors.inkPrimary)
+                        .saviaTabularNumerals()
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    if !quickChips.isEmpty {
+                        SaviaFlowLayout(horizontalSpacing: SaviaSpacing.sm, verticalSpacing: SaviaSpacing.sm) {
+                            ForEach(quickChips) { chip in
+                                quickChipButton(chip: chip)
+                            }
+                        }
+                    }
+
+                    ForEach(quietChanges) { change in
+                        Divider().overlay(SaviaColors.borderDivider)
+                        quietChangeRow(change: change, strings: strings)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxWidth: 340, alignment: .leading)
+
+            ForEach(actionCards) { card in
+                AgentChatActionCardView(
+                    itemId: itemId,
+                    card: card,
+                    language: store.language,
+                    activePlant: store.currentPlant,
+                    thumbnailsByPhotoId: store.thumbnailsByPhotoId,
+                    onToggleStep: { stepId in
+                        store.send(.toggleDiagnosisStep(itemId: itemId, cardId: card.id, stepId: stepId))
+                    },
+                    onConfirmDestructive: { confirmed in
+                        store.send(.confirmationCardTapped(itemId: itemId, cardId: card.id, confirmed: confirmed))
+                    }
+                )
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func userPhotoBubble(photoId: String, imageData: Data?, caption: String?) -> some View {
+        let resolvedData = imageData ?? store.thumbnailsByPhotoId[photoId]
+        return HStack {
+            Spacer(minLength: 56)
+            VStack(alignment: .leading, spacing: SaviaSpacing.sm) {
+                Group {
+                    if let plant = store.currentPlant {
+                        BotanicalPortraitView(plant: plant, imageData: resolvedData)
+                    } else {
+                        BotanicalPortraitView(subject: .genericPlant, imageData: resolvedData)
+                    }
+                }
+                .frame(width: 210, height: 158)
+                .clipShape(RoundedRectangle(cornerRadius: SaviaRadius.md, style: .continuous))
+                if let caption, !caption.isEmpty {
+                    Text(caption)
+                        .font(SaviaTypography.uiBody)
+                        .foregroundStyle(SaviaColors.inkPrimary)
+                }
+            }
+            .padding(SaviaSpacing.sm)
+            .background(
+                SaviaColors.surfaceRecessed,
+                in: RoundedRectangle(cornerRadius: SaviaRadius.lg, style: .continuous)
+            )
+        }
+    }
+
     private func quickChipButton(chip: ActionChip) -> some View {
         let isWater = chip.kind == .logWater
-        let isDamp = chip.kind == .soilStillDamp
+        let isDamp = chip.kind == .soilStillDamp || chip.kind == .soilDry
         let icon: String? = {
             switch chip.kind {
             case .logWater: return "drop.fill"
@@ -400,7 +438,7 @@ public struct AgentChatView: View {
             Image(systemName: "calendar")
                 .font(.system(size: 11))
                 .foregroundStyle(SaviaColors.inkTertiary)
-            Text(change.isUndone ? strings.chatRemovedNotice : change.summaryText)
+            Text(change.isUndone ? strings.chatRemovedNotice : sanitizeQuietChangeSummary(change.summaryText))
                 .font(SaviaTypography.uiCaption)
                 .foregroundStyle(SaviaColors.inkTertiary)
                 .strikethrough(change.isUndone)
@@ -432,8 +470,10 @@ public struct AgentChatView: View {
         }
         .padding(.horizontal, SaviaSpacing.sm)
     }
+}
 
-    private func errorRetryBanner(retry: PendingChatRetry, strings: SaviaStrings) -> some View {
+extension AgentChatView {
+    func errorRetryBanner(retry: PendingChatRetry, strings: SaviaStrings) -> some View {
         HStack(spacing: SaviaSpacing.sm) {
             Image(systemName: "exclamationmark.circle")
                 .foregroundStyle(SaviaColors.terracottaPrimary)
@@ -441,7 +481,7 @@ public struct AgentChatView: View {
                 .font(SaviaTypography.uiCaption)
                 .foregroundStyle(SaviaColors.inkPrimary)
             Spacer()
-            if !retry.message.isEmpty {
+            if !retry.message.isEmpty || !retry.attachedPhotoIds.isEmpty {
                 Button {
                     store.send(.retryTapped)
                 } label: {
@@ -462,52 +502,79 @@ public struct AgentChatView: View {
         )
     }
 
-    private func floatingComposer(strings: SaviaStrings) -> some View {
+    func floatingComposerInset(strings: SaviaStrings) -> some View {
         let canSend = !store.composerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && store.inFlightRunID == nil
 
-        return SaviaGlassCapsule(horizontalPadding: SaviaSpacing.sm, verticalPadding: 6) {
-            HStack(spacing: SaviaSpacing.sm) {
-                Button {
-                    store.send(.composerPlusTapped)
-                } label: {
-                    Image(systemName: "plus")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(SaviaColors.inkSecondary)
-                        .frame(width: 34, height: 34)
-                        .background(SaviaColors.surfaceRecessed, in: Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(strings.chatQuickCareAccessibility)
+        return VStack(spacing: 0) {
+            LinearGradient(
+                colors: [SaviaColors.canvasCeramic.opacity(0), SaviaColors.canvasCeramic],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .frame(height: 18)
 
-                TextField(strings.chatComposerPlaceholder, text: $store.composerText)
-                    .font(SaviaTypography.uiBody)
-                    .foregroundStyle(SaviaColors.inkPrimary)
-                    .submitLabel(.send)
-                    .onSubmit {
-                        if canSend {
-                            store.send(.sendMessageTapped)
-                        }
+            SaviaGlassCapsule(horizontalPadding: SaviaSpacing.sm, verticalPadding: 6) {
+                HStack(spacing: SaviaSpacing.sm) {
+                    Button {
+                        store.send(.composerPlusTapped)
+                    } label: {
+                        Image(systemName: "plus")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(SaviaColors.inkSecondary)
+                            .frame(width: 34, height: 34)
+                            .background(SaviaColors.surfaceRecessed, in: Circle())
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(strings.chatQuickCareAccessibility)
 
-                Button {
-                    store.send(.sendMessageTapped)
-                } label: {
-                    Image(systemName: "arrow.up")
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(Color.white)
-                        .frame(width: 34, height: 34)
-                        .background(
-                            canSend ? SaviaColors.sagePrimary : SaviaColors.inkTertiary.opacity(0.45),
-                            in: Circle()
-                        )
+                    PhotosPicker(selection: $composerPhotoItem, matching: .images) {
+                        ComposerCameraBadge()
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(strings.chatAttachPhotoAccessibility)
+
+                    TextField(strings.chatComposerPlaceholder, text: $store.composerText)
+                        .font(SaviaTypography.uiBody)
+                        .foregroundStyle(SaviaColors.inkPrimary)
+                        .submitLabel(.send)
+                        .onSubmit {
+                            if canSend {
+                                store.send(.sendMessageTapped)
+                            }
+                        }
+
+                    Button {
+                        store.send(.sendMessageTapped)
+                    } label: {
+                        Image(systemName: "arrow.up")
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(Color.white)
+                            .frame(width: 34, height: 34)
+                            .background(
+                                canSend ? SaviaColors.sagePrimary : SaviaColors.inkTertiary.opacity(0.45),
+                                in: Circle()
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!canSend)
+                    .accessibilityLabel(strings.chatSendAccessibility)
                 }
-                .buttonStyle(.plain)
-                .disabled(!canSend)
-                .accessibilityLabel(strings.chatSendAccessibility)
             }
+            .padding(.horizontal, SaviaSpacing.lg)
+            .padding(.top, 2)
+            .padding(.bottom, store.isShowingBackButton ? SaviaSpacing.md : SaviaSpacing.splitBarBottomInset)
+            .background(SaviaColors.canvasCeramic.ignoresSafeArea(edges: .bottom))
         }
-        .padding(.horizontal, SaviaSpacing.lg)
-        .padding(.bottom, store.isShowingBackButton ? SaviaSpacing.md : SaviaSpacing.splitBarBottomInset)
+    }
+}
+
+private struct ComposerCameraBadge: View {
+    var body: some View {
+        Image(systemName: "camera")
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(SaviaColors.inkSecondary)
+            .frame(width: 34, height: 34)
+            .background(SaviaColors.surfaceRecessed, in: Circle())
     }
 }

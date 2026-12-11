@@ -107,42 +107,53 @@ public struct LanguagePickerView: View {
             .padding(.vertical, 10)
             .background(SaviaColors.surfaceRecessed, in: Capsule())
 
-            SaviaWhiteCard(cornerRadius: SaviaRadius.lg, padding: SaviaSpacing.sm) {
-                VStack(spacing: 0) {
-                    ForEach(store.filteredLanguages) { lang in
-                        Button {
-                            store.send(.selectLanguage(lang))
-                        } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(lang.nativeName)
-                                        .font(SaviaTypography.uiButton)
-                                        .foregroundStyle(SaviaColors.inkPrimary)
-                                    Text(lang.localizedName(in: store.selectedLanguage))
-                                        .font(SaviaTypography.uiCaption)
-                                        .foregroundStyle(SaviaColors.inkSecondary)
+            ScrollView {
+                SaviaWhiteCard(cornerRadius: SaviaRadius.lg, padding: SaviaSpacing.sm) {
+                    if store.filteredLanguages.isEmpty {
+                        Text(strings.languageEmptySearchTitle)
+                            .font(SaviaTypography.uiBody)
+                            .foregroundStyle(SaviaColors.inkSecondary)
+                            .frame(maxWidth: .infinity, alignment: .center)
+                            .padding(.vertical, SaviaSpacing.lg)
+                    } else {
+                        VStack(spacing: 0) {
+                            ForEach(store.filteredLanguages) { lang in
+                                Button {
+                                    store.send(.selectLanguage(lang))
+                                } label: {
+                                    HStack {
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(lang.nativeName)
+                                                .font(SaviaTypography.uiButton)
+                                                .foregroundStyle(SaviaColors.inkPrimary)
+                                            Text(lang.localizedName(in: store.selectedLanguage))
+                                                .font(SaviaTypography.uiCaption)
+                                                .foregroundStyle(SaviaColors.inkSecondary)
+                                        }
+                                        Spacer()
+                                        if lang == store.selectedLanguage {
+                                            Image(systemName: "checkmark.circle.fill")
+                                                .font(.system(size: 20))
+                                                .foregroundStyle(SaviaColors.sagePrimary)
+                                        }
+                                    }
+                                    .padding(.horizontal, SaviaSpacing.md)
+                                    .padding(.vertical, 12)
+                                    .contentShape(Rectangle())
                                 }
-                                Spacer()
-                                if lang == store.selectedLanguage {
-                                    Image(systemName: "checkmark.circle.fill")
-                                        .font(.system(size: 20))
-                                        .foregroundStyle(SaviaColors.sagePrimary)
+                                .buttonStyle(.plain)
+
+                                if lang.id != store.filteredLanguages.last?.id {
+                                    Divider()
+                                        .overlay(SaviaColors.borderDivider)
+                                        .padding(.horizontal, SaviaSpacing.md)
                                 }
                             }
-                            .padding(.horizontal, SaviaSpacing.md)
-                            .padding(.vertical, 12)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-
-                        if lang.id != store.filteredLanguages.last?.id {
-                            Divider()
-                                .overlay(SaviaColors.borderDivider)
-                                .padding(.horizontal, SaviaSpacing.md)
                         }
                     }
                 }
             }
+            .scrollBounceBehavior(.basedOnSize)
 
             Text(strings.languageInstantNote)
                 .font(SaviaTypography.uiCaption)

@@ -48,6 +48,7 @@ public struct AppFeature: Sendable {
 
     public enum Action: Equatable, Sendable {
         case task
+        case sceneBecameActive
         case tabSelected(Tab)
         case flagsLoaded(FeatureFlagSet)
         case cameraOrbTapped
@@ -89,6 +90,21 @@ public struct AppFeature: Sendable {
                     await notificationClient.registerCategories(currentLanguage)
                     let coordinator = SyncCoordinator(apiClient: apiClient, databaseClient: databaseClient)
                     _ = try? await coordinator.flushOfflineQueue()
+                    if AppEnvironment.load().apiMode == .live {
+                        _ = try? await coordinator.pullDeltas(since: 0)
+                    }
+                }
+
+            case .sceneBecameActive:
+                return .run { send in
+                    let coordinator = SyncCoordinator(apiClient: apiClient, databaseClient: databaseClient)
+                    let flushed = (try? await coordinator.flushOfflineQueue()) ?? 0
+                    if AppEnvironment.load().apiMode == .live {
+                        _ = try? await coordinator.pullDeltas(since: 0)
+                    }
+                    if flushed > 0 || AppEnvironment.load().apiMode == .live {
+                        await send(.roomsFeed(.onAppear))
+                    }
                 }
 
             case let .flagsLoaded(flags):
@@ -128,6 +144,10 @@ public struct AppFeature: Sendable {
                 case .openCamera:
                     state.cameraOnboarding = CameraOnboardingFeature.State()
                     return .none
+                case .openChat:
+                    state.selectedTab = .chat
+                    state.agentChat.isShowingBackButton = false
+                    return .send(.agentChat(.onAppear))
                 case let .openPlantChat(plant):
                     return openChat(for: .singlePlant(plant), showBack: true, state: &state)
                 case let .openRoomJournal(room):
@@ -156,16 +176,12 @@ public struct AppFeature: Sendable {
 
             case let .settings(.delegate(delegate)):
                 switch delegate {
-                case .languageChanged:
-                    // Refresh localized seeded conversation if user hasn't started chatting yet
+                case .languageChanged, .unitChanged:
+                    // Refresh seeded-only greeting threads while preserving real user conversations
                     if state.agentChat.items.count <= 1 {
                         state.agentChat.items = []
                     }
-                    return .send(.roomsFeed(.refresh))
-                case .unitChanged:
-                    if state.agentChat.items.count <= 1 {
-                        state.agentChat.items = []
-                    }
+                    state.agentChat.itemsByThreadId = state.agentChat.itemsByThreadId.filter { $0.value.count > 1 }
                     return .send(.roomsFeed(.refresh))
                 case .accountDeleted:
                     state.roomsFeed.rooms = []
@@ -173,6 +189,7 @@ public struct AppFeature: Sendable {
                     state.roomsFeed.pendingOfflineCount = 0
                     state.agentChat.conversationScope = nil
                     state.agentChat.items = []
+                    state.agentChat.itemsByThreadId = [:]
                     state.agentChat.availableRooms = []
                     state.agentChat.availablePlants = []
                     state.selectedTab = .plants
@@ -189,6 +206,14 @@ public struct AppFeature: Sendable {
                 case .finished:
                     state.cameraOnboarding = nil
                     return .send(.roomsFeed(.refresh))
+                case let .askSaviaInChat(photoData, prompt):
+                    state.cameraOnboarding = nil
+                    state.selectedTab = .chat
+                    state.agentChat.isShowingBackButton = false
+                    if let photoData {
+                        return .send(.agentChat(.photoAttachmentSubmitted(photoData, caption: prompt)))
+                    }
+                    return .send(.agentChat(.sendQuickPrompt(prompt)))
                 }
 
             case .cameraOnboarding:
@@ -224,14 +249,21 @@ public struct AppFeature: Sendable {
         showBack: Bool,
         state: inout State
     ) -> Effect<Action> {
+        if let previousScope = state.agentChat.conversationScope, !state.agentChat.items.isEmpty {
+            state.agentChat.itemsByThreadId[previousScope.threadId] = state.agentChat.items
+        }
         state.selectedTab = .chat
         state.agentChat.isShowingBackButton = showBack
         state.agentChat.availableRooms = state.roomsFeed.rooms
         state.agentChat.availablePlants = state.roomsFeed.plants
-        return .concatenate(
-            .send(.agentChat(.selectScope(scope))),
-            .send(.agentChat(.onAppear))
-        )
+        state.agentChat.conversationScope = scope
+        state.agentChat.pendingRetry = nil
+        if let cached = state.agentChat.itemsByThreadId[scope.threadId], !cached.isEmpty {
+            state.agentChat.items = cached
+        } else {
+            state.agentChat.items = []
+        }
+        return .send(.agentChat(.onAppear))
     }
 
     private func handleDeepLink(url: URL, state: inout State) -> Effect<Action> {

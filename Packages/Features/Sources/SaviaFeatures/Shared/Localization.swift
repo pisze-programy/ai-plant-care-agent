@@ -132,6 +132,19 @@ public struct SaviaStrings: Equatable, Sendable {
         }
     }
 
+    public func timeAwareGreeting(at date: Date) -> String {
+        let hour = Calendar.current.component(.hour, from: date)
+        switch language {
+        case .en:
+            if (5 ..< 12).contains(hour) { return "Good morning!" }
+            if (12 ..< 18).contains(hour) { return "Good afternoon!" }
+            return "Good evening!"
+        case .pl:
+            if (5 ..< 18).contains(hour) { return "Dzień dobry!" }
+            return "Cześć!"
+        }
+    }
+
     public func savedBatchProgress(_ count: Int) -> String {
         switch language {
         case .en:
@@ -143,7 +156,54 @@ public struct SaviaStrings: Equatable, Sendable {
     }
 
     public func saveToRoom(_ roomName: String) -> String {
-        text(en: "Save to \(roomName)", pl: "Zapisz w: \(roomName)")
+        let localized = localizedRoomName(roomName)
+        switch language {
+        case .en:
+            return "Save to \(localized)"
+        case .pl:
+            return "Zapisz \(polishInRoomPhrase(localized))"
+        }
+    }
+
+    public func polishInRoomPhrase(_ roomName: String) -> String {
+        let normalized = roomName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        switch normalized {
+        case "salon", "living room": return "w Salonie"
+        case "sypialnia", "bedroom": return "w Sypialni"
+        case "kuchnia", "kitchen": return "w Kuchni"
+        case "gabinet", "study", "office": return "w Gabinecie"
+        case "łazienka", "bathroom": return "w Łazience"
+        default: return "w pomieszczeniu \(roomName)"
+        }
+    }
+
+    public func localizedPlantName(_ rawName: String) -> String {
+        let lower = rawName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        switch language {
+        case .en:
+            if lower == "fikus lirolistny" { return "Fiddle Leaf Fig" }
+            if lower == "epipremnum złociste" { return "Golden Pothos" }
+            if lower == "eszeweria perłowa" { return "Pearl Echeveria" }
+            if lower == "kalatea" { return "Calathea" }
+            return rawName
+        case .pl:
+            if lower == "fiddle leaf fig" { return "Fikus lirolistny" }
+            if lower == "golden pothos" { return "Epipremnum złociste" }
+            if lower == "pearl echeveria" { return "Eszeweria perłowa" }
+            if lower == "calathea" { return "Kalatea" }
+            return rawName
+        }
+    }
+
+    public func polishPlantGenitive(_ rawName: String) -> String {
+        let localized = localizedPlantName(rawName)
+        let lower = localized.lowercased()
+        if lower == "monstera" { return "Monstery" }
+        if lower == "fikus lirolistny" || lower == "fikus" { return "Fikusa lirolistnego" }
+        if lower == "epipremnum złociste" { return "Epipremnum złocistego" }
+        if lower == "eszeweria perłowa" { return "Eszewerii perłowej" }
+        if lower == "kalatea" { return "Kalatei" }
+        return localized
     }
 
     public func waterAboutVolume(_ formattedVolume: String) -> String {
@@ -164,8 +224,8 @@ public struct SaviaStrings: Equatable, Sendable {
             )
         }
         return text(
-            en: "Check soil every \(interval) when the top feels dry.",
-            pl: "Sprawdź ziemię co \(interval), gdy wierzchnia warstwa przeschnie."
+            en: "Pause watering while recovering · Recheck soil in \(interval).",
+            pl: "Wstrzymaj podlewanie na czas regeneracji · Sprawdź ziemię za \(interval)."
         )
     }
 

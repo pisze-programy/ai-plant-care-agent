@@ -149,4 +149,75 @@ struct RoomsFeedFeatureTests {
         #expect(queued.count == 1)
         #expect(queued.first?.kind == .careAction)
     }
+
+    @Test("Paused or recovering plant refuses 1-tap watering and watering completes local water_check jobs")
+    func pausedPlantRefusesQuickWaterAndWateringCompletesPendingJob() async throws {
+        let fixedNow = Date(timeIntervalSince1970: 1_765_441_800)
+        let nowMs = Int64(fixedNow.timeIntervalSince1970 * 1000)
+        let db = try DatabaseClient.inMemory()
+        try await db.upsertUser(MockBotanicalSeed.makeDefaultUser(nowMs: nowMs))
+        for room in MockBotanicalSeed.makeDefaultRooms(nowMs: nowMs) {
+            try await db.upsertRoom(room)
+        }
+        let seedPlants = MockBotanicalSeed.makeDefaultPlants(nowMs: nowMs)
+        for plant in seedPlants {
+            try await db.upsertPlant(plant)
+        }
+        for job in MockBotanicalSeed.makeDefaultProactiveJobs(nowMs: nowMs) {
+            try await db.upsertProactiveJob(job)
+        }
+
+        // Plant marked .actionNeeded by backend but paused with waterVolumeMl = nil
+        let pausedProfile = BotanicalCareProfile(waterVolumeMl: nil, baseCheckIntervalDays: 6)
+        let pausedFicus = PlantRecord(
+            id: "plant-paused-ficus",
+            userId: MockBotanicalSeed.userId,
+            roomId: MockBotanicalSeed.livingRoomId,
+            nickname: "Fiddle Leaf Fig",
+            careProfile: pausedProfile,
+            healthStatus: .actionNeeded,
+            createdAt: nowMs - 86_400_000 * 20,
+            updatedAt: nowMs
+        )
+        let monstera = try #require(seedPlants.first(where: { $0.id == MockBotanicalSeed.monsteraId }))
+        let careLogCalls = LockIsolated<[String]>([])
+        var api = MockAPIClient(nowMs: nowMs).asAPIClient()
+        let baseLog = api.logCareAction
+        api.logCareAction = { req in
+            careLogCalls.withValue { $0.append(req.plantId) }
+            return try await baseLog(req)
+        }
+
+        let store = TestStore(
+            initialState: RoomsFeedFeature.State(
+                rooms: MockBotanicalSeed.makeDefaultRooms(nowMs: nowMs),
+                plants: [monstera, pausedFicus],
+                currentDate: fixedNow
+            )
+        ) {
+            RoomsFeedFeature()
+        } withDependencies: {
+            $0.databaseClient = db
+            $0.apiClient = api
+            $0.mediaClient = .previewValue
+            $0.widgetClient = .testValue
+            $0.date.now = fixedNow
+            $0.uuid = .incrementing
+        }
+        store.exhaustivity = .off(showSkippedAssertions: false)
+
+        // Paused plant MUST NOT quick-water; opens chat instead
+        #expect(!RoomsFeedFeature.isSafeToQuickWater(pausedFicus))
+        await store.send(.waterPlantTapped(pausedFicus))
+        await store.receive(\.delegate.openPlantChat)
+        #expect(careLogCalls.value.isEmpty)
+
+        // Normal due Monstera waters cleanly AND completes local pending water_check job
+        #expect(RoomsFeedFeature.isSafeToQuickWater(monstera))
+        await store.send(.waterPlantTapped(monstera))
+        await store.receive(\.waterPlantCompleted)
+        #expect(careLogCalls.value == [monstera.id])
+        let remainingJobs = try await db.fetchUpcomingProactiveJobs(nil)
+        #expect(!remainingJobs.contains(where: { $0.plantId == monstera.id && $0.jobType == .waterCheck }))
+    }
 }

@@ -16,7 +16,7 @@ struct MarkPlantWateredIntent: AppIntent {
     @Parameter(title: "Plant ID")
     var plantId: String
 
-    @Parameter(title: "Water Volume (ml)")
+    @Parameter(title: "Water Amount")
     var amountMl: Int?
 
     init() {
@@ -35,12 +35,17 @@ struct MarkPlantWateredIntent: AppIntent {
 
         if let db = try? AppDatabase.appGroupDatabase(),
            var plant = try? await db.fetchPlant(id: plantId) {
+            // Safety guard: never water a paused or recovering plant from widget intent.
+            guard plant.canQuickWater,
+                  let plannedVolume = amountMl ?? plant.careProfile?.waterVolumeMl else {
+                return .result()
+            }
             let defaults = UserDefaults(suiteName: AppGroupConstants.suiteName) ?? .standard
             let langRaw = defaults.string(forKey: AppGroupConstants.appLanguageKey) ?? "en"
             let unitRaw = defaults.string(forKey: AppGroupConstants.measurementUnitKey) ?? "metric"
             let lang = AppLanguage(rawValue: langRaw) ?? .en
             let unit = MeasurementUnit(rawValue: unitRaw) ?? .metric
-            let volume = amountMl ?? plant.careProfile?.waterVolumeMl ?? 300
+            let volume = plannedVolume
             let formatted = unit.formatVolume(ml: volume, language: lang)
             let summary = SaviaStrings(lang).wateredVolume(formatted)
 
@@ -50,6 +55,9 @@ struct MarkPlantWateredIntent: AppIntent {
             plant.healthStatus = .healthy
             plant.updatedAt = nowMs
             try? await db.upsertPlant(plant)
+
+            // Complete pending local water_check jobs for Smart Silence parity.
+            try? await db.completePendingWaterChecks(plantId: plant.id, updatedAt: nowMs)
 
             let actionId = "care-widget-\(UUID().uuidString.lowercased())"
             let action = CareActionRecord(
@@ -150,14 +158,16 @@ struct SaviaWidgetProvider: TimelineProvider {
                     nickname: "Monstera",
                     roomName: "Living Room",
                     waterVolumeMl: 500,
-                    healthStatus: .actionNeeded
+                    healthStatus: .actionNeeded,
+                    canQuickWater: true
                 ),
                 WidgetDuePlantItem(
                     id: "plant-ficus",
                     nickname: "Fiddle Leaf Fig",
                     roomName: "Living Room",
-                    waterVolumeMl: 350,
-                    healthStatus: .watch
+                    waterVolumeMl: nil,
+                    healthStatus: .watch,
+                    canQuickWater: false
                 )
             ]
         )
@@ -238,25 +248,35 @@ struct SaviaWidgetEntryView: View {
                     .font(SaviaTypography.uiCaption)
                     .foregroundStyle(SaviaColors.inkSecondary)
                     .lineLimit(1)
-                Button(intent: MarkPlantWateredIntent(plantId: first.id, amountMl: first.waterVolumeMl)) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "drop.fill")
-                            .font(.caption2)
-                        if let ml = first.waterVolumeMl {
+                if first.canQuickWater, let ml = first.waterVolumeMl {
+                    Button(intent: MarkPlantWateredIntent(plantId: first.id, amountMl: ml)) {
+                        HStack(spacing: 4) {
+                            Image(systemName: "drop.fill")
+                                .font(.caption2)
                             Text(entry.snapshot.unit.formatVolume(ml: ml, language: entry.snapshot.language))
                                 .font(SaviaTypography.uiPill)
                                 .saviaTabularNumerals()
-                        } else {
+                        }
+                        .foregroundStyle(Color.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                        .background(SaviaColors.waterPrimary, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                } else if let plantURL = URL(string: "savia://plant/\(first.id)") {
+                    Link(destination: plantURL) {
+                        HStack(spacing: 4) {
                             Text(strings.checkCTA)
                                 .font(SaviaTypography.uiPill)
+                            Image(systemName: "chevron.right")
+                                .font(.caption2)
                         }
+                        .foregroundStyle(SaviaColors.ochrePrimary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                        .background(SaviaColors.ochreTint, in: Capsule())
                     }
-                    .foregroundStyle(Color.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
-                    .background(SaviaColors.waterPrimary, in: Capsule())
                 }
-                .buttonStyle(.plain)
             } else {
                 Spacer(minLength: 0)
                 Image(systemName: "checkmark.seal.fill")
@@ -308,22 +328,35 @@ struct SaviaWidgetEntryView: View {
                                     .lineLimit(1)
                             }
                             Spacer()
-                            Button(intent: MarkPlantWateredIntent(plantId: item.id, amountMl: item.waterVolumeMl)) {
-                                HStack(spacing: 4) {
-                                    Image(systemName: "drop.fill")
-                                        .font(.caption2)
-                                    if let ml = item.waterVolumeMl {
+                            if item.canQuickWater, let ml = item.waterVolumeMl {
+                                Button(intent: MarkPlantWateredIntent(plantId: item.id, amountMl: ml)) {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: "drop.fill")
+                                            .font(.caption2)
                                         Text(entry.snapshot.unit.formatVolume(ml: ml, language: entry.snapshot.language))
                                             .font(SaviaTypography.uiPill)
                                             .saviaTabularNumerals()
                                     }
+                                    .foregroundStyle(SaviaColors.waterPrimary)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background(SaviaColors.waterTint, in: Capsule())
                                 }
-                                .foregroundStyle(SaviaColors.waterPrimary)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
-                                .background(SaviaColors.waterTint, in: Capsule())
+                                .buttonStyle(.plain)
+                            } else if let plantURL = URL(string: "savia://plant/\(item.id)") {
+                                Link(destination: plantURL) {
+                                    HStack(spacing: 3) {
+                                        Text(strings.checkCTA)
+                                            .font(SaviaTypography.uiPill)
+                                        Image(systemName: "chevron.right")
+                                            .font(.caption2)
+                                    }
+                                    .foregroundStyle(SaviaColors.ochrePrimary)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background(SaviaColors.ochreTint, in: Capsule())
+                                }
                             }
-                            .buttonStyle(.plain)
                         }
                     }
                 }

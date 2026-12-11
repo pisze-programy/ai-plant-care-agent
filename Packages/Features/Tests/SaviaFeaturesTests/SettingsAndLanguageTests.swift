@@ -114,10 +114,10 @@ struct SettingsAndLanguageTests {
             $0.isShowingDeleteConfirmation = true
         }
         await store.send(.confirmDeleteAccountTapped) {
-            $0.isShowingDeleteConfirmation = false
             $0.isDeletingAccount = true
         }
         await store.receive(\.deleteAccountCompleted) {
+            $0.isShowingDeleteConfirmation = false
             $0.isDeletingAccount = false
             $0.isSignedIn = false
         }
@@ -196,5 +196,57 @@ struct SettingsAndLanguageTests {
         #expect(!mediaErased.value)
         #expect(try await db.fetchActivePlants(nil).count == 4)
         #expect(try await db.fetchActiveRooms().count == 2)
+        #expect(store.state.deleteSheetErrorMessage == SaviaError.serverUnavailable.consumerMessage(in: .en))
+    }
+
+    @Test("Offline preference changes persist to SQLite, enqueue sync patch, reschedule alerts, and sign-out confirms")
+    func offlinePreferencesAndSignOutConfirmation() async throws {
+        let fixedNow = Date(timeIntervalSince1970: 1_765_441_800)
+        let nowMs = Int64(fixedNow.timeIntervalSince1970 * 1000)
+        let db = try DatabaseClient.inMemory()
+        try await db.upsertUser(MockBotanicalSeed.makeDefaultUser(nowMs: nowMs))
+        for room in MockBotanicalSeed.makeDefaultRooms(nowMs: nowMs) { try await db.upsertRoom(room) }
+        for plant in MockBotanicalSeed.makeDefaultPlants(nowMs: nowMs) { try await db.upsertPlant(plant) }
+        for job in MockBotanicalSeed.makeDefaultProactiveJobs(nowMs: nowMs) { try await db.upsertProactiveJob(job) }
+
+        var offlineAPI = MockAPIClient(nowMs: nowMs).asAPIClient()
+        offlineAPI.updatePreferences = { _ in throw SaviaError.offline }
+
+        let scheduledCount = LockIsolated(0)
+        var notif = NotificationClient.previewValue
+        notif.scheduleGroupedRoomAlerts = { _ in scheduledCount.withValue { $0 += 1 } }
+
+        let store = TestStore(initialState: SettingsFeature.State(isSignedIn: true, isLiveAPIMode: false)) {
+            SettingsFeature()
+        } withDependencies: {
+            $0.databaseClient = db
+            $0.apiClient = offlineAPI
+            $0.authClient = .previewValue
+            $0.mediaClient = .previewValue
+            $0.notificationClient = notif
+            $0.storeKitClient = .mock()
+            $0.widgetClient = .testValue
+            $0.date.now = fixedNow
+        }
+        store.exhaustivity = .off(showSkippedAssertions: false)
+
+        // Tapping signed-in account row opens confirmation instead of signing out immediately
+        await store.send(.signOutRowTapped) {
+            $0.isShowingSignOutConfirmation = true
+        }
+        #expect(store.state.isSignedIn)
+
+        // Switching to Imperial while offline persists to SQLite, enqueues offline patch, and reschedules alerts
+        await store.send(.selectMeasurementUnit(.imperial))
+        await store.receive(\.delegate.unitChanged)
+
+        let updatedUser = try await db.fetchPrimaryUser()
+        #expect(updatedUser?.measurementUnit == .imperial)
+        let offlineItems = try await db.fetchPendingOfflineItems()
+        #expect(offlineItems.contains(where: { $0.kind == .preferencesPatch }))
+        #expect(scheduledCount.value >= 1)
+
+        // Restore metric default cleanly
+        await store.send(.selectMeasurementUnit(.metric))
     }
 }

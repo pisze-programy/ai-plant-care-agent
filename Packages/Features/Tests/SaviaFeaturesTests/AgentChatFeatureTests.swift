@@ -163,9 +163,11 @@ struct AgentChatFeatureTests {
         #expect(undoneAuditIds.value == [changeRef.auditId])
         let restoredMonstera = store.state.availablePlants.first(where: { $0.id == monstera.id })
         #expect(restoredMonstera?.healthStatus == .actionNeeded)
+        let activeCareActions = try await db.fetchCareActions(monstera.id, nil, 10)
+        #expect(activeCareActions.isEmpty)
     }
 
-    @Test("Room-wide watering turn and conversational correction update plants atomically")
+    @Test("Room-wide watering skips recovering plants, handles mixed soil outcomes, and corrects volumes")
     func roomWideWateringAndConversationalCorrection() async throws {
         let fixedNow = Date(timeIntervalSince1970: 1_765_441_800)
         let nowMs = Int64(fixedNow.timeIntervalSince1970 * 1000)
@@ -205,14 +207,16 @@ struct AgentChatFeatureTests {
         await store.receive(\.chatTurnResponse)
         await store.receive(\.delegate.plantsDidChange)
 
-        // All 3 Living Room plants logged in one atomic turn
+        // Safe Living Room plants (Monstera + Golden Pothos) logged; recovering Fiddle Leaf Fig safely skipped!
         let lastAssistant = store.state.items.last
         guard case let .assistantMessage(text, _, _, changes) = lastAssistant?.kind else {
             Issue.record("Expected room-wide assistant reply")
             return
         }
-        #expect(text.contains("3"))
-        #expect(changes.count == 3)
+        #expect(text.contains("2"))
+        #expect(text.localizedCaseInsensitiveContains("skipped"))
+        #expect(changes.count == 2)
+        #expect(!changes.contains(where: { $0.plantId == MockBotanicalSeed.ficusId }))
 
         // Natural conversational correction ("Actually 300 ml")
         await store.send(.adjustInChatTapped(try #require(changes.first))) {
@@ -225,6 +229,16 @@ struct AgentChatFeatureTests {
             return
         }
         #expect(correctionText.contains("300 ml"))
+
+        // Mixed-outcome room turn ("watered Monstera, but Pothos was still damp")
+        await store.send(.sendQuickPrompt("I watered Monstera in Living Room, but Golden Pothos was still damp"))
+        await store.receive(\.chatTurnResponse)
+        guard case let .assistantMessage(mixedText, _, _, mixedChanges) = store.state.items.last?.kind else {
+            Issue.record("Expected mixed room reply")
+            return
+        }
+        #expect(mixedChanges.count == 2)
+        #expect(mixedText.localizedCaseInsensitiveContains("damp"))
     }
 
     @Test("Blurry photo triggers calm retake guidance and offline quick chip queues silently")
@@ -329,5 +343,140 @@ struct AgentChatFeatureTests {
 
         #expect(sentMessages.value == ["Move my Monstera reminder to Sunday"])
         #expect(careLogCalls.value == 0)
+    }
+
+    @Test("Checklist starts unchecked on Day 0 and persists across plant scope switches")
+    func checklistStartsUncheckedAndPersistsAcrossScopes() async throws {
+        let fixedNow = Date(timeIntervalSince1970: 1_765_441_800)
+        let nowMs = Int64(fixedNow.timeIntervalSince1970 * 1000)
+        let db = try DatabaseClient.inMemory()
+        try await db.upsertUser(MockBotanicalSeed.makeDefaultUser(nowMs: nowMs))
+        let rooms = MockBotanicalSeed.makeDefaultRooms(nowMs: nowMs)
+        for room in rooms { try await db.upsertRoom(room) }
+        let plants = MockBotanicalSeed.makeDefaultPlants(nowMs: nowMs)
+        for plant in plants { try await db.upsertPlant(plant) }
+
+        let ficus = try #require(plants.first(where: { $0.id == MockBotanicalSeed.ficusId }))
+        let monstera = try #require(plants.first(where: { $0.id == MockBotanicalSeed.monsteraId }))
+        let api = MockAPIClient(nowMs: nowMs).asAPIClient()
+
+        let store = TestStore(
+            initialState: AgentChatFeature.State(
+                conversationScope: .singlePlant(ficus),
+                availableRooms: rooms,
+                availablePlants: plants
+            )
+        ) {
+            AgentChatFeature()
+        } withDependencies: {
+            $0.apiClient = api
+            $0.undoReceiptClient = .live(apiClient: api)
+            $0.databaseClient = db
+            $0.mediaClient = .previewValue
+            $0.date.now = fixedNow
+            $0.uuid = .incrementing
+        }
+        store.exhaustivity = .off(showSkippedAssertions: false)
+
+        await store.send(.onAppear)
+        await store.receive(\.contextLoaded)
+        await store.receive(\.persistedThreadLoaded)
+
+        // All Day-0 recovery steps MUST start unchecked
+        let firstItem = try #require(store.state.items.first)
+        guard case let .assistantMessage(_, _, cards, _) = firstItem.kind,
+              let card = cards.first,
+              let step1 = card.steps.first else {
+            Issue.record("Expected seeded diagnosis card")
+            return
+        }
+        #expect(card.steps.allSatisfy { !$0.isCompleted })
+
+        // Toggle Step 1 done -> switch to Monstera -> switch back to Ficus -> Step 1 stays done!
+        await store.send(.toggleDiagnosisStep(itemId: firstItem.id, cardId: card.id, stepId: step1.id))
+        await store.send(.selectScope(.singlePlant(monstera)))
+        await store.receive(\.persistedThreadLoaded)
+        await store.send(.selectScope(.singlePlant(ficus)))
+
+        let restoredItem = try #require(store.state.items[id: firstItem.id])
+        guard case let .assistantMessage(_, _, restoredCards, _) = restoredItem.kind else {
+            Issue.record("Expected restored diagnosis item")
+            return
+        }
+        #expect(restoredCards.first?.steps.first?.isCompleted == true)
+    }
+
+    @Test("Attaching photo preserves typed composer question and retry keeps attachedPhotoIds")
+    func photoAttachmentPreservesComposerAndRetryKeepsPhotoIds() async throws {
+        let fixedNow = Date(timeIntervalSince1970: 1_765_441_800)
+        let nowMs = Int64(fixedNow.timeIntervalSince1970 * 1000)
+        let db = try DatabaseClient.inMemory()
+        let plants = MockBotanicalSeed.makeDefaultPlants(nowMs: nowMs)
+        let ficus = try #require(plants.first(where: { $0.id == MockBotanicalSeed.ficusId }))
+
+        let capturedRequests = LockIsolated<[ChatTurnRequest]>([])
+        var api = MockAPIClient(nowMs: nowMs).asAPIClient()
+        api.sendChatTurn = { request in
+            capturedRequests.withValue { $0.append(request) }
+            throw SaviaError.serverUnavailable
+        }
+
+        let store = TestStore(
+            initialState: AgentChatFeature.State(
+                conversationScope: .singlePlant(ficus),
+                availableRooms: MockBotanicalSeed.makeDefaultRooms(nowMs: nowMs),
+                availablePlants: plants,
+                composerText: "Are these brown spots from overwatering?"
+            )
+        ) {
+            AgentChatFeature()
+        } withDependencies: {
+            $0.apiClient = api
+            $0.undoReceiptClient = .live(apiClient: api)
+            $0.databaseClient = db
+            $0.mediaClient = .previewValue
+            $0.date.now = fixedNow
+            $0.uuid = .incrementing
+        }
+        store.exhaustivity = .off(showSkippedAssertions: false)
+
+        let samplePhoto = SamplePlantPhotoPreset.fiddleLeafFig.makeSampleJPEGData()
+        await store.send(.photoAttachmentSubmitted(samplePhoto, caption: nil)) {
+            $0.composerText = ""
+        }
+        await store.receive(\.photoIngestFinished)
+        await store.receive(\.chatTurnResponse)
+
+        // First request carried Maya's typed question AND the uploaded photo ID
+        let firstReq = try #require(capturedRequests.value.first)
+        #expect(firstReq.message == "Are these brown spots from overwatering?")
+        #expect(firstReq.attachedPhotoIds.count == 1)
+
+        // Retry MUST preserve attachedPhotoIds
+        let retry = try #require(store.state.pendingRetry)
+        #expect(retry.attachedPhotoIds == firstReq.attachedPhotoIds)
+        await store.send(.retryTapped)
+        await store.receive(\.chatTurnResponse)
+        #expect(capturedRequests.value.last?.attachedPhotoIds == firstReq.attachedPhotoIds)
+    }
+
+    @Test("Polish evening greeting avoids Dzień dobry at night and sanitizes duplicate Change suffix")
+    func polishEveningGreetingAndQuietChangeSanitization() {
+        var comps = DateComponents()
+        comps.year = 2026
+        comps.month = 12
+        comps.day = 11
+        comps.hour = 21
+        comps.minute = 53
+        let eveningDate = Calendar.current.date(from: comps) ?? Date()
+        let pl = SaviaStrings(.pl)
+        #expect(pl.timeAwareGreeting(at: eveningDate) == "Cześć!")
+
+        comps.hour = 9
+        let morningDate = Calendar.current.date(from: comps) ?? Date()
+        #expect(pl.timeAwareGreeting(at: morningDate) == "Dzień dobry!")
+
+        #expect(sanitizeQuietChangeSummary("Reminder set · Dec 19 · Change") == "Reminder set · Dec 19")
+        #expect(sanitizeQuietChangeSummary("Przypomnienie: 19 gru · Zmień") == "Przypomnienie: 19 gru")
     }
 }

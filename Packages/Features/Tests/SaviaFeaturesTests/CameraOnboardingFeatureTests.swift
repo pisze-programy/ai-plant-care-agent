@@ -98,10 +98,11 @@ struct CameraOnboardingFeatureTests {
         }
         await store.receive(\.delegate.plantSavedRefreshNeeded)
 
-        // Plant 2 -> Save single -> finishes with savedCount == 2
+        // Plant 2 -> Save single -> finishes with savedCount == 2 (Pearl Echeveria matches preset)
         await store.send(.samplePresetTapped(.pearlEcheveria))
         await store.receive(\.photoDataCaptured)
         await store.receive(\.photoIdentified)
+        #expect(store.state.selectedCandidate?.scientificName == "Echeveria elegans")
         await store.send(.saveSingleTapped)
         await store.receive(\.plantSaved) {
             $0.savedBatchCount = 2
@@ -194,5 +195,38 @@ struct CameraOnboardingFeatureTests {
         let storedPlants = try await db.fetchActivePlants(nil)
         #expect(storedPlants.count == 1)
         #expect(storedPlants.first?.id == "server-plant-99")
+        // Newly onboarded plant MUST NOT falsely claim "Watered today"
+        #expect(storedPlants.first?.lastWateredAt == nil)
+    }
+
+    @Test("Not this plant supports custom plant name and Ask Savia in Chat handoff")
+    func customPlantNameAndAskSaviaHandoff() async throws {
+        let db = try DatabaseClient.inMemory()
+        let store = TestStore(initialState: CameraOnboardingFeature.State()) {
+            CameraOnboardingFeature()
+        } withDependencies: {
+            $0.databaseClient = db
+            $0.apiClient = MockAPIClient().asAPIClient()
+            $0.mediaClient = .previewValue
+            $0.date.now = Date(timeIntervalSince1970: 1_765_441_800)
+            $0.uuid = .incrementing
+        }
+        store.exhaustivity = .off(showSkippedAssertions: false)
+
+        await store.send(.samplePresetTapped(.calathea))
+        await store.receive(\.photoDataCaptured)
+        await store.receive(\.photoIdentified)
+        #expect(store.state.selectedCandidate?.scientificName == "Goeppertia orbifolia")
+
+        await store.send(.notThisPlantTapped)
+        await store.send(.binding(.set(\.customPlantDraft, "Calathea orbifolia")))
+        await store.send(.applyCustomPlantNameTapped) {
+            $0.isShowingAlternatives = false
+            $0.customPlantDraft = ""
+        }
+        #expect(store.state.selectedCandidate?.commonName == "Calathea orbifolia")
+
+        await store.send(.askSaviaToIdentifyTapped)
+        await store.receive(\.delegate.askSaviaInChat)
     }
 }

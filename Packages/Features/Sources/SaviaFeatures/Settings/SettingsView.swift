@@ -80,8 +80,22 @@ public struct SettingsView: View {
         }
         .sheet(isPresented: $store.isShowingDeleteConfirmation) {
             deleteAccountSheet(strings: strings)
-                .presentationDetents([.height(320)])
+                .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
+        }
+        .confirmationDialog(
+            strings.settingsSignOutConfirmTitle,
+            isPresented: $store.isShowingSignOutConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button(strings.settingsSignOut, role: .destructive) {
+                store.send(.signOutTapped)
+            }
+            Button(strings.cancelButton, role: .cancel) {
+                store.send(.dismissSheets)
+            }
+        } message: {
+            Text(strings.settingsSignOutConfirmBody)
         }
         .sheet(isPresented: $store.isShowingUpgradeSheet) {
             upgradeSheet(strings: strings)
@@ -127,7 +141,7 @@ public struct SettingsView: View {
                 } else {
                     Button {
                         if store.isSignedIn {
-                            store.send(.signOutTapped)
+                            store.send(.signOutRowTapped)
                         } else {
                             store.send(.signInWithAppleTapped)
                         }

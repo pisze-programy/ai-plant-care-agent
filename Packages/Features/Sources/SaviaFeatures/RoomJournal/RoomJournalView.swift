@@ -12,22 +12,21 @@ public struct RoomJournalView: View {
 
     public var body: some View {
         let strings = SaviaStrings(store.language)
-        ZStack(alignment: .bottom) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: SaviaSpacing.lg) {
-                    topBar(strings: strings)
-                    roomPhotoBanner(strings: strings)
-                    plantTilesGrid(strings: strings)
-                    memoriesCard(strings: strings)
-                    recentCareSection(strings: strings)
-                    upcomingSection(strings: strings)
-                }
-                .padding(.horizontal, SaviaSpacing.xl)
-                .padding(.top, SaviaSpacing.sm)
-                .padding(.bottom, SaviaSpacing.composerBottomInset + SaviaSpacing.lg)
+        ScrollView {
+            VStack(alignment: .leading, spacing: SaviaSpacing.lg) {
+                topBar(strings: strings)
+                roomPhotoBanner(strings: strings)
+                plantTilesGrid(strings: strings)
+                memoriesCard(strings: strings)
+                recentCareSection(strings: strings)
+                upcomingSection(strings: strings)
             }
-            .background(SaviaColors.canvasCeramic.ignoresSafeArea())
-
+            .padding(.horizontal, SaviaSpacing.xl)
+            .padding(.top, SaviaSpacing.sm)
+            .padding(.bottom, SaviaSpacing.xl)
+        }
+        .background(SaviaColors.canvasCeramic.ignoresSafeArea())
+        .safeAreaInset(edge: .bottom, spacing: 0) {
             bottomCTA(strings: strings)
         }
         .task {
@@ -115,13 +114,16 @@ public struct RoomJournalView: View {
                         .frame(maxWidth: .infinity)
                         .clipShape(RoundedRectangle(cornerRadius: SaviaRadius.sm, style: .continuous))
 
-                        Text(plant.nickname)
+                        Text(strings.localizedPlantName(plant.nickname))
                             .font(SaviaTypography.uiCaption)
                             .fontWeight(.semibold)
                             .foregroundStyle(SaviaColors.inkPrimary)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.85)
 
-                        if plant.healthStatus == .actionNeeded, let ml = plant.careProfile?.waterVolumeMl {
+                        if plant.canQuickWater,
+                           plant.healthStatus == .actionNeeded,
+                           let ml = plant.careProfile?.waterVolumeMl {
                             let formatted = store.unit.formatVolume(ml: ml, language: store.language)
                             Text(strings.waterAboutVolume(formatted))
                                 .font(SaviaTypography.uiPill)
@@ -133,7 +135,23 @@ public struct RoomJournalView: View {
                                 .padding(.vertical, 4)
                                 .background(SaviaColors.waterTint, in: Capsule())
                         } else {
-                            SaviaStatusBadge(status: plant.healthStatus, language: store.language)
+                            let label = (plant.careProfile?.activeRecoveryPlan != nil || plant.careProfile?.waterVolumeMl == nil)
+                                ? strings.checkSoilLabel
+                                : plant.healthStatus.consumerLabel(in: store.language)
+                            let tone = tileBadgeColors(for: plant)
+                            HStack(spacing: 4) {
+                                Circle()
+                                    .fill(tone.foreground)
+                                    .frame(width: 5, height: 5)
+                                Text(label)
+                                    .font(SaviaTypography.uiPill)
+                                    .foregroundStyle(tone.foreground)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.72)
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(tone.background, in: Capsule())
                         }
                     }
                     .padding(SaviaSpacing.sm)
@@ -208,7 +226,7 @@ public struct RoomJournalView: View {
     private func recentCareRow(action: CareActionRecord, strings: SaviaStrings) -> some View {
         let isExpanded = store.expandedCareActionIds.contains(action.id)
         let date = Date(timeIntervalSince1970: Double(action.performedAt) / 1000.0)
-        let plantTitle = store.state.plantName(for: action.plantId)
+        let plantTitle = strings.localizedPlantName(store.state.plantName(for: action.plantId))
         let headline: String = {
             if let ml = action.amountMl, action.actionType == .water {
                 let formatted = store.unit.formatVolume(ml: ml, language: store.language)
@@ -217,6 +235,7 @@ public struct RoomJournalView: View {
             }
             return plantTitle.isEmpty ? action.summary1Line : "\(plantTitle) · \(action.summary1Line)"
         }()
+        let expandedNote = formattedCareDetails(for: action, strings: strings)
 
         return Button {
             store.send(.toggleCareActionExpanded(action.id))
@@ -237,16 +256,55 @@ public struct RoomJournalView: View {
                         .foregroundStyle(SaviaColors.inkTertiary)
                 }
                 if isExpanded {
-                    Text("\(strings.formatShortDate(date)) · \(strings.formatTime(date))")
-                        .font(SaviaTypography.uiCaption)
-                        .foregroundStyle(SaviaColors.inkSecondary)
-                        .saviaTabularNumerals()
+                    VStack(alignment: .leading, spacing: 3) {
+                        if let expandedNote {
+                            Text(expandedNote)
+                                .font(SaviaTypography.uiCaption)
+                                .foregroundStyle(SaviaColors.inkPrimary)
+                                .saviaTabularNumerals()
+                        }
+                        Text("\(strings.formatShortDate(date)) · \(strings.formatTime(date))")
+                            .font(SaviaTypography.uiCaption)
+                            .foregroundStyle(SaviaColors.inkSecondary)
+                            .saviaTabularNumerals()
+                    }
                 }
             }
             .padding(.vertical, 3)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+
+    private func tileBadgeColors(for plant: PlantRecord) -> (foreground: Color, background: Color) {
+        if plant.careProfile?.activeRecoveryPlan != nil || plant.careProfile?.waterVolumeMl == nil {
+            return (SaviaColors.ochrePrimary, SaviaColors.ochreTint)
+        }
+        switch plant.healthStatus {
+        case .healthy: return (SaviaColors.sagePrimary, SaviaColors.sageTint)
+        case .watch: return (SaviaColors.ochrePrimary, SaviaColors.ochreTint)
+        case .actionNeeded: return (SaviaColors.waterPrimary, SaviaColors.waterTint)
+        case .urgent: return (SaviaColors.terracottaPrimary, SaviaColors.terracottaTint)
+        }
+    }
+
+    private func formattedCareDetails(for action: CareActionRecord, strings: SaviaStrings) -> String? {
+        guard let data = action.detailsJson.data(using: .utf8),
+              let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              !dict.isEmpty else {
+            return action.summary1Line.isEmpty ? nil : action.summary1Line
+        }
+        var parts: [String] = []
+        if let note = dict["note"] as? String ?? dict["notes"] as? String, !note.isEmpty {
+            parts.append(note)
+        }
+        if let moisture = dict["soil_moisture"] as? String, !moisture.isEmpty {
+            parts.append(moisture)
+        }
+        if let ml = action.amountMl, action.actionType == .water {
+            parts.append(store.unit.formatVolume(ml: ml, language: store.language))
+        }
+        return parts.isEmpty ? action.summary1Line : parts.joined(separator: " · ")
     }
 
     private func upcomingSection(strings: SaviaStrings) -> some View {
@@ -298,6 +356,13 @@ public struct RoomJournalView: View {
 
     private func bottomCTA(strings: SaviaStrings) -> some View {
         VStack(spacing: 0) {
+            LinearGradient(
+                colors: [SaviaColors.canvasCeramic.opacity(0), SaviaColors.canvasCeramic],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .frame(height: 22)
+
             SaviaPrimaryButton(
                 strings.journalAskSaviaCTA,
                 systemImage: "bubble.left.and.bubble.right.fill",
@@ -306,16 +371,9 @@ public struct RoomJournalView: View {
                 store.send(.askSaviaTapped)
             }
             .padding(.horizontal, SaviaSpacing.xl)
-            .padding(.bottom, SaviaSpacing.lg)
-            .padding(.top, SaviaSpacing.sm)
+            .padding(.top, 4)
+            .padding(.bottom, SaviaSpacing.md)
+            .background(SaviaColors.canvasCeramic.ignoresSafeArea(edges: .bottom))
         }
-        .background(
-            LinearGradient(
-                colors: [SaviaColors.canvasCeramic.opacity(0), SaviaColors.canvasCeramic],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .ignoresSafeArea(edges: .bottom)
-        )
     }
 }

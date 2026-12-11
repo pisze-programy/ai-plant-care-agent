@@ -13,19 +13,22 @@ public struct WidgetDuePlantItem: Codable, Equatable, Hashable, Identifiable, Se
     public var roomName: String
     public var waterVolumeMl: Int?
     public var healthStatus: PlantHealthStatus
+    public var canQuickWater: Bool
 
     public init(
         id: String,
         nickname: String,
         roomName: String,
         waterVolumeMl: Int?,
-        healthStatus: PlantHealthStatus
+        healthStatus: PlantHealthStatus,
+        canQuickWater: Bool = true
     ) {
         self.id = id
         self.nickname = nickname
         self.roomName = roomName
         self.waterVolumeMl = waterVolumeMl
         self.healthStatus = healthStatus
+        self.canQuickWater = canQuickWater
     }
 }
 

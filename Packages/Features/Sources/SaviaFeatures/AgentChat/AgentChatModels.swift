@@ -54,6 +54,50 @@ public struct ChatTimelineItem: Equatable, Identifiable, Sendable {
     }
 }
 
+/// Codable envelope persisted inside `AIMessageRecord.actionCardsJson` so messages,
+/// checklists, quick chips, and quiet changes survive tab switches and app relaunches.
+struct PersistedChatEnvelope: Codable, Equatable, Sendable {
+    enum EntryKind: String, Codable {
+        case assistant
+        case user
+        case photo
+        case whisper
+    }
+
+    var entryKind: EntryKind
+    var quickChips: [ActionChip]
+    var actionCards: [ActionCard]
+    var quietChanges: [QuietChangeReference]
+    var photoId: String?
+    var isOfflineQueued: Bool
+
+    init(
+        entryKind: EntryKind,
+        quickChips: [ActionChip] = [],
+        actionCards: [ActionCard] = [],
+        quietChanges: [QuietChangeReference] = [],
+        photoId: String? = nil,
+        isOfflineQueued: Bool = false
+    ) {
+        self.entryKind = entryKind
+        self.quickChips = quickChips
+        self.actionCards = actionCards
+        self.quietChanges = quietChanges
+        self.photoId = photoId
+        self.isOfflineQueued = isOfflineQueued
+    }
+
+    func toJSONString() -> String? {
+        guard let data = try? JSONEncoder().encode(self) else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    static func fromJSONString(_ json: String?) -> PersistedChatEnvelope? {
+        guard let json, let data = json.data(using: .utf8) else { return nil }
+        return try? JSONDecoder().decode(PersistedChatEnvelope.self, from: data)
+    }
+}
+
 /// Stored failed request allowing explicit user-initiated Retry (never auto-looping).
 public struct PendingChatRetry: Equatable, Sendable {
     public let message: String
@@ -65,4 +109,14 @@ public struct PendingChatRetry: Equatable, Sendable {
         self.attachedPhotoIds = attachedPhotoIds
         self.errorMessage = errorMessage
     }
+}
+
+/// Strips any duplicated trailing `" · Change"` / `" · Zmień"` suffix before UI display.
+public func sanitizeQuietChangeSummary(_ summary: String) -> String {
+    let suffixes = [" · Change", " · Zmień", " · change", " · zmień"]
+    var cleaned = summary.trimmingCharacters(in: .whitespacesAndNewlines)
+    for suffix in suffixes where cleaned.hasSuffix(suffix) {
+        cleaned = String(cleaned.dropLast(suffix.count))
+    }
+    return cleaned
 }

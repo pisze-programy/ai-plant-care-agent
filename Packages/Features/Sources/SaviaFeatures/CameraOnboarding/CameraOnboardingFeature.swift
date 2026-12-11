@@ -34,9 +34,11 @@ public struct CameraOnboardingFeature: Sendable {
         public var selectedRoomName: String = "Living Room"
         public var isAddingNewRoom: Bool = false
         public var newRoomDraft: String = ""
+        public var customPlantDraft: String = ""
         public var isSaving: Bool = false
         public var savedBatchCount: Int = 0
         public var selectedSamplePreset: SamplePlantPhotoPreset = .fiddleLeafFig
+        public var pendingSampleHint: String?
 
         public init(
             stage: Stage = .capture,
@@ -70,6 +72,8 @@ public struct CameraOnboardingFeature: Sendable {
         case confirmNewRoomTapped
         case notThisPlantTapped
         case selectCandidateIndex(Int)
+        case applyCustomPlantNameTapped
+        case askSaviaToIdentifyTapped
         case saveSingleTapped
         case saveAndAddAnotherTapped
         case plantSaved(batchContinue: Bool)
@@ -80,6 +84,7 @@ public struct CameraOnboardingFeature: Sendable {
         public enum Delegate: Equatable, Sendable {
             case finished(savedCount: Int)
             case plantSavedRefreshNeeded
+            case askSaviaInChat(photoData: Data?, prompt: String)
         }
     }
 
@@ -124,6 +129,7 @@ public struct CameraOnboardingFeature: Sendable {
 
             case let .samplePresetTapped(preset):
                 state.selectedSamplePreset = preset
+                state.pendingSampleHint = preset.sampleHint
                 let data = preset.makeSampleJPEGData()
                 return .send(.photoDataCaptured(data))
 
@@ -133,6 +139,8 @@ public struct CameraOnboardingFeature: Sendable {
                 state.isShowingAlternatives = false
                 let language = state.language
                 let unit = state.unit
+                let sampleHint = state.pendingSampleHint
+                state.pendingSampleHint = nil
                 let idempotencyKey = uuid().uuidString
 
                 return .run { send in
@@ -153,7 +161,8 @@ public struct CameraOnboardingFeature: Sendable {
                                 triggerOnboarding: true,
                                 language: language,
                                 measurementUnit: unit,
-                                idempotencyKey: idempotencyKey
+                                idempotencyKey: idempotencyKey,
+                                sampleHint: sampleHint ?? "blurry"
                             )
                         } else {
                             let pair = try await mediaClient.compress(rawData)
@@ -168,7 +177,8 @@ public struct CameraOnboardingFeature: Sendable {
                                 triggerOnboarding: true,
                                 language: language,
                                 measurementUnit: unit,
-                                idempotencyKey: idempotencyKey
+                                idempotencyKey: idempotencyKey,
+                                sampleHint: sampleHint
                             )
                         }
                         let response = try await apiClient.ingestPhoto(request)
@@ -274,6 +284,51 @@ public struct CameraOnboardingFeature: Sendable {
                 state.isShowingAlternatives = false
                 return .none
 
+            case .applyCustomPlantNameTapped:
+                let cleaned = state.customPlantDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !cleaned.isEmpty else { return .none }
+                let profile = BotanicalCareProfile(
+                    canopySize: .medium,
+                    potMaterial: .ceramicGlazed,
+                    hasDrainageHole: true,
+                    lightExposure: .brightIndirect,
+                    waterVolumeMl: 250,
+                    baseCheckIntervalDays: 7
+                )
+                let summary = SaviaStrings(state.language).carePlanSummary(
+                    intervalDays: profile.baseCheckIntervalDays,
+                    volumeMl: profile.waterVolumeMl,
+                    unit: state.unit
+                )
+                let customCandidate = OnboardingCandidate(
+                    id: "custom-\(uuid().uuidString.lowercased())",
+                    commonName: cleaned,
+                    scientificName: cleaned,
+                    confidence: 1.0,
+                    suggestedRoomName: state.selectedRoomName,
+                    careSummary: summary,
+                    careProfile: profile
+                )
+                state.candidates.insert(customCandidate, at: 0)
+                state.selectedCandidateIndex = 0
+                state.customPlantDraft = ""
+                state.isShowingAlternatives = false
+                return .none
+
+            case .askSaviaToIdentifyTapped:
+                let draft = state.customPlantDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                let prompt: String
+                if !draft.isEmpty {
+                    prompt = state.language == .pl
+                        ? "Pomóż mi rozpoznać tę roślinę — wygląda jak \(draft)."
+                        : "Can you help identify this plant? I think it might be \(draft)."
+                } else {
+                    prompt = state.language == .pl
+                        ? "Nie jestem pewna, co to za roślina. Pomożesz ją rozpoznać?"
+                        : "I am not sure which plant this is. Can you help identify it?"
+                }
+                return .send(.delegate(.askSaviaInChat(photoData: state.capturedImageData, prompt: prompt)))
+
             case .saveSingleTapped:
                 return persistSelectedPlant(state: &state, batchContinue: false)
 
@@ -315,6 +370,7 @@ public struct CameraOnboardingFeature: Sendable {
         let selectedRoomName = state.selectedRoomName
         let existingRooms = state.existingRoomRecords
         let language = state.language
+        let unit = state.unit
         let compressedPair = state.compressedPair
         let ingestedPhoto = state.ingestedPhoto
         let plantId: String
@@ -332,7 +388,7 @@ public struct CameraOnboardingFeature: Sendable {
             if let existingUser = try? await databaseClient.fetchPrimaryUser() {
                 user = existingUser
             } else {
-                user = MockBotanicalSeed.makeDefaultUser(nowMs: nowMs)
+                user = MockBotanicalSeed.makeDefaultUser(nowMs: nowMs, language: language, unit: unit)
                 try? await databaseClient.upsertUser(user)
             }
 
@@ -356,6 +412,10 @@ public struct CameraOnboardingFeature: Sendable {
             }
 
             let nextCheckAt = nowMs + Int64(candidate.careProfile.baseCheckIntervalDays) * 86_400_000
+            let initialHealth: PlantHealthStatus =
+                (candidate.careProfile.activeRecoveryPlan != nil || candidate.careProfile.waterVolumeMl == nil)
+                ? .watch
+                : .healthy
             let plant = PlantRecord(
                 id: plantId,
                 userId: user.id,
@@ -364,9 +424,9 @@ public struct CameraOnboardingFeature: Sendable {
                 speciesCommon: candidate.commonName,
                 speciesScientific: candidate.scientificName,
                 careProfile: candidate.careProfile,
-                healthStatus: .healthy,
+                healthStatus: initialHealth,
                 primaryPhotoId: ingestedPhoto?.id,
-                lastWateredAt: nowMs,
+                lastWateredAt: nil,
                 nextCheckAt: nextCheckAt,
                 createdAt: nowMs,
                 updatedAt: nowMs

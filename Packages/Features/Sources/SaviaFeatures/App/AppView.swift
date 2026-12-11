@@ -6,6 +6,7 @@ import SwiftUI
 public struct AppView: View {
     @Bindable var store: StoreOf<AppFeature>
     @Namespace private var glassNamespace
+    @Environment(\.scenePhase) private var scenePhase
 
     public init(store: StoreOf<AppFeature>) {
         self.store = store
@@ -38,6 +39,11 @@ public struct AppView: View {
         .environment(\.locale, store.language.locale)
         .task {
             store.send(.task)
+        }
+        .onChange(of: scenePhase) { _, newPhase in
+            if newPhase == .active {
+                store.send(.sceneBecameActive)
+            }
         }
         .onOpenURL { url in
             store.send(.handleDeepLink(url))

@@ -75,6 +75,7 @@ public struct CameraOnboardingView: View {
         case .fiddleLeafFig, .blurryTestShot: return .ficus
         case .floorMonstera: return .monstera
         case .pearlEcheveria: return .succulent
+        case .calathea: return .genericPlant
         }
     }
 
@@ -154,21 +155,25 @@ public struct CameraOnboardingView: View {
 
     private func bottomSheet(strings: SaviaStrings) -> some View {
         SaviaGlassCard(cornerRadius: SaviaRadius.xl, padding: SaviaSpacing.xl) {
-            VStack(alignment: .leading, spacing: SaviaSpacing.md) {
-                switch store.stage {
-                case .capture:
-                    captureContent(strings: strings)
-                case .identifying:
-                    identifyingContent(strings: strings)
-                case .review:
-                    reviewContent(strings: strings)
-                case let .blurryRetake(guidance):
-                    blurryRetakeContent(guidance: guidance, strings: strings)
-                case let .error(message):
-                    errorContent(message: message, strings: strings)
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: SaviaSpacing.md) {
+                    switch store.stage {
+                    case .capture:
+                        captureContent(strings: strings)
+                    case .identifying:
+                        identifyingContent(strings: strings)
+                    case .review:
+                        reviewContent(strings: strings)
+                    case let .blurryRetake(guidance):
+                        blurryRetakeContent(guidance: guidance, strings: strings)
+                    case let .error(message):
+                        errorContent(message: message, strings: strings)
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: 460)
         }
         .padding(.horizontal, SaviaSpacing.sm)
         .padding(.bottom, SaviaSpacing.sm)
@@ -256,21 +261,7 @@ public struct CameraOnboardingView: View {
                 }
 
                 if store.isShowingAlternatives {
-                    VStack(alignment: .leading, spacing: SaviaSpacing.xs) {
-                        Text(strings.cameraOtherMatchesTitle)
-                            .font(SaviaTypography.uiCaption)
-                            .foregroundStyle(SaviaColors.inkSecondary)
-                        SaviaFlowLayout(horizontalSpacing: 8, verticalSpacing: 8) {
-                            ForEach(Array(store.candidates.enumerated()), id: \.element.id) { idx, option in
-                                SaviaRoomChip(
-                                    title: option.commonName,
-                                    isSelected: idx == store.selectedCandidateIndex
-                                ) {
-                                    store.send(.selectCandidateIndex(idx))
-                                }
-                            }
-                        }
-                    }
+                    alternativesPickerSection(strings: strings)
                 }
 
                 VStack(alignment: .leading, spacing: SaviaSpacing.xs) {
@@ -354,6 +345,44 @@ public struct CameraOnboardingView: View {
                     .buttonStyle(.plain)
                     .frame(maxWidth: .infinity, alignment: .center)
                 }
+            }
+        }
+    }
+
+    private func alternativesPickerSection(strings: SaviaStrings) -> some View {
+        VStack(alignment: .leading, spacing: SaviaSpacing.sm) {
+            Text(strings.cameraOtherMatchesTitle)
+                .font(SaviaTypography.uiCaption)
+                .foregroundStyle(SaviaColors.inkSecondary)
+            SaviaFlowLayout(horizontalSpacing: 8, verticalSpacing: 8) {
+                ForEach(Array(store.candidates.enumerated()), id: \.element.id) { idx, option in
+                    SaviaRoomChip(
+                        title: option.commonName,
+                        isSelected: idx == store.selectedCandidateIndex
+                    ) {
+                        store.send(.selectCandidateIndex(idx))
+                    }
+                }
+            }
+
+            HStack(spacing: SaviaSpacing.sm) {
+                TextField(strings.cameraCustomPlantPlaceholder, text: $store.customPlantDraft)
+                    .font(SaviaTypography.uiBody)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 9)
+                    .background(SaviaColors.surfaceCard, in: Capsule())
+                    .overlay(Capsule().strokeBorder(SaviaColors.borderDivider, lineWidth: 1))
+
+                SaviaPrimaryButton(strings.cameraUseCustomName, tone: .sage, isFullWidth: false) {
+                    store.send(.applyCustomPlantNameTapped)
+                }
+            }
+
+            SaviaSecondaryButton(
+                strings.cameraAskSaviaToIdentify,
+                systemImage: "bubble.left.and.bubble.right"
+            ) {
+                store.send(.askSaviaToIdentifyTapped)
             }
         }
     }

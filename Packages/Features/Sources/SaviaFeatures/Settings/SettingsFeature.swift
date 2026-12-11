@@ -56,12 +56,14 @@ public struct SettingsFeature: Sendable {
         public var isShowingUnitsSheet: Bool = false
         public var isShowingExportSheet: Bool = false
         public var isShowingDeleteConfirmation: Bool = false
+        public var isShowingSignOutConfirmation: Bool = false
         public var isShowingUpgradeSheet: Bool = false
         public var isShowingDebugDiagnostics: Bool = false
         public var activeLegalDocument: LegalDocument?
         public var exportedFileURL: URL?
         public var lastExportedByteCount: Int?
         public var statusMessage: String?
+        public var deleteSheetErrorMessage: String?
         public var isDeletingAccount: Bool = false
         @Presents public var languagePicker: LanguagePickerFeature.State?
 
@@ -92,6 +94,7 @@ public struct SettingsFeature: Sendable {
         case appleCredentialReceived(AppleSignInCredentialPayload, displayName: String?)
         case appleSignInFailed(SaviaError)
         case signInCompleted(Result<AuthSession, SaviaError>)
+        case signOutRowTapped
         case signOutTapped
         case signOutCompleted
         case languageRowTapped
@@ -194,7 +197,12 @@ public struct SettingsFeature: Sendable {
                 }
 
             case let .appleSignInFailed(error):
-                state.statusMessage = error.consumerMessage(in: state.language)
+                let message = error.consumerMessage(in: state.language)
+                if state.isShowingDeleteConfirmation {
+                    state.deleteSheetErrorMessage = message
+                } else {
+                    state.statusMessage = message
+                }
                 return .none
 
             case let .signInCompleted(result):
@@ -207,7 +215,12 @@ public struct SettingsFeature: Sendable {
                 }
                 return .none
 
+            case .signOutRowTapped:
+                state.isShowingSignOutConfirmation = true
+                return .none
+
             case .signOutTapped:
+                state.isShowingSignOutConfirmation = false
                 return .run { send in
                     try? await authClient.signOut()
                     await send(.signOutCompleted)
@@ -224,14 +237,9 @@ public struct SettingsFeature: Sendable {
 
             case let .languagePicker(.presented(.delegate(.languageChanged(newLanguage)))):
                 state.languagePicker = nil
+                let patch = PreferencesPatchRequest(preferredLanguage: newLanguage)
                 return .concatenate(
-                    .run { _ in
-                        _ = try? await apiClient.updatePreferences(
-                            PreferencesPatchRequest(preferredLanguage: newLanguage)
-                        )
-                        await notificationClient.registerCategories(newLanguage)
-                        await widgetClient.reloadTimelines()
-                    },
+                    persistAndSyncPreferences(patch: patch, state: state),
                     .send(.delegate(.languageChanged(newLanguage)))
                 )
 
@@ -268,13 +276,9 @@ public struct SettingsFeature: Sendable {
             case let .selectMeasurementUnit(newUnit):
                 state.$unit.withLock { $0 = newUnit }
                 state.isShowingUnitsSheet = false
+                let patch = PreferencesPatchRequest(measurementUnit: newUnit)
                 return .concatenate(
-                    .run { _ in
-                        _ = try? await apiClient.updatePreferences(
-                            PreferencesPatchRequest(measurementUnit: newUnit)
-                        )
-                        await widgetClient.reloadTimelines()
-                    },
+                    persistAndSyncPreferences(patch: patch, state: state),
                     .send(.delegate(.unitChanged(newUnit)))
                 )
 
@@ -325,13 +329,16 @@ public struct SettingsFeature: Sendable {
                 return .none
 
             case .deleteAccountRowTapped:
+                state.deleteSheetErrorMessage = nil
                 state.isShowingDeleteConfirmation = true
                 return .none
 
             case .confirmDeleteAccountTapped:
                 if state.isSignedIn && state.isLiveAPIMode {
-                    state.statusMessage = SaviaError.accountDeletionRequiresFreshSignIn
+                    let msg = SaviaError.accountDeletionRequiresFreshSignIn
                         .consumerMessage(in: state.language)
+                    state.statusMessage = msg
+                    state.deleteSheetErrorMessage = msg
                     return .none
                 }
                 return performHardAccountDeletion(
@@ -348,9 +355,13 @@ public struct SettingsFeature: Sendable {
             case let .deleteAccountCompleted(error):
                 state.isDeletingAccount = false
                 if let error {
-                    state.statusMessage = error.consumerMessage(in: state.language)
+                    let msg = error.consumerMessage(in: state.language)
+                    state.statusMessage = msg
+                    state.deleteSheetErrorMessage = msg
                     return .none
                 }
+                state.isShowingDeleteConfirmation = false
+                state.deleteSheetErrorMessage = nil
                 state.isSignedIn = false
                 state.accountDisplayName = nil
                 state.statusMessage = nil
@@ -428,6 +439,8 @@ public struct SettingsFeature: Sendable {
                 state.isShowingUnitsSheet = false
                 state.isShowingExportSheet = false
                 state.isShowingDeleteConfirmation = false
+                state.isShowingSignOutConfirmation = false
+                state.deleteSheetErrorMessage = nil
                 state.isShowingUpgradeSheet = false
                 state.isShowingDebugDiagnostics = false
                 state.activeLegalDocument = nil
@@ -446,7 +459,7 @@ public struct SettingsFeature: Sendable {
         state: inout State,
         freshIdentityToken: String?
     ) -> Effect<Action> {
-        state.isShowingDeleteConfirmation = false
+        state.deleteSheetErrorMessage = nil
         state.isDeletingAccount = true
         let wasSignedIn = state.isSignedIn
         return .run { send in
@@ -475,30 +488,59 @@ public struct SettingsFeature: Sendable {
     }
 
     private func syncSchedulePreferences(state: State) -> Effect<Action> {
+        let patch = PreferencesPatchRequest(
+            reminderTime: state.reminderTimeHHMM,
+            quietHoursStart: state.quietHoursStartHHMM,
+            quietHoursEnd: state.quietHoursEndHHMM,
+            timezone: TimeZone.current.identifier
+        )
+        return persistAndSyncPreferences(patch: patch, state: state)
+    }
+
+    private func persistAndSyncPreferences(
+        patch: PreferencesPatchRequest,
+        state: State
+    ) -> Effect<Action> {
         let reminder = state.reminderTimeHHMM
         let quietStart = state.quietHoursStartHHMM
         let quietEnd = state.quietHoursEndHHMM
         let language = state.language
         let unit = state.unit
         let currentNow = now
+        let nowMs = Int64(currentNow.timeIntervalSince1970 * 1000)
 
         return .run { _ in
-            let patch = PreferencesPatchRequest(
-                reminderTime: reminder,
-                quietHoursStart: quietStart,
-                quietHoursEnd: quietEnd,
-                timezone: TimeZone.current.identifier
-            )
-            _ = try? await apiClient.updatePreferences(patch)
-
+            // 1. Update local SQLite user preferences immediately.
             if var user = try? await databaseClient.fetchPrimaryUser() {
+                user.preferredLanguage = language
+                user.measurementUnit = unit
                 user.reminderTime = reminder
                 user.quietHoursStart = quietStart
                 user.quietHoursEnd = quietEnd
-                user.updatedAt = Int64(currentNow.timeIntervalSince1970 * 1000)
+                user.timezone = TimeZone.current.identifier
+                user.updatedAt = nowMs
                 try? await databaseClient.upsertUser(user)
             }
 
+            // 2. Push to cloud or enqueue offline patch if offline/unreachable.
+            do {
+                _ = try await apiClient.updatePreferences(patch)
+            } catch {
+                if let encoded = try? JSONEncoder().encode(patch),
+                   let json = String(data: encoded, encoding: .utf8) {
+                    let item = OfflineQueueItem(
+                        id: "offline-pref-\(nowMs)-\(UUID().uuidString.lowercased())",
+                        kind: .preferencesPatch,
+                        payloadJson: json,
+                        idempotencyKey: "pref-\(nowMs)",
+                        createdAt: nowMs
+                    )
+                    try? await databaseClient.enqueueOfflineItem(item)
+                }
+            }
+
+            // 3. Re-register notification categories, reschedule local alerts, and reload widgets.
+            await notificationClient.registerCategories(language)
             let rooms = (try? await databaseClient.fetchActiveRooms()) ?? []
             let plants = (try? await databaseClient.fetchActivePlants(nil)) ?? []
             let jobs = (try? await databaseClient.fetchUpcomingProactiveJobs(nil)) ?? []
@@ -520,6 +562,7 @@ public struct SettingsFeature: Sendable {
                 )
             )
             try? await notificationClient.scheduleGroupedRoomAlerts(alerts)
+            await widgetClient.reloadTimelines()
         }
     }
 }

@@ -11,9 +11,21 @@ public enum SamplePlantPhotoPreset: String, CaseIterable, Identifiable, Sendable
     case fiddleLeafFig
     case floorMonstera
     case pearlEcheveria
+    case calathea
     case blurryTestShot
 
     public var id: String { rawValue }
+
+    /// Deterministic hint passed to `PhotoIngestRequest.sampleHint` in mock/simulator builds.
+    public var sampleHint: String {
+        switch self {
+        case .fiddleLeafFig: return "ficus"
+        case .floorMonstera: return "monstera"
+        case .pearlEcheveria: return "echeveria"
+        case .calathea: return "calathea"
+        case .blurryTestShot: return "blurry"
+        }
+    }
 
     public func title(in language: AppLanguage) -> String {
         switch (self, language) {
@@ -23,9 +35,27 @@ public enum SamplePlantPhotoPreset: String, CaseIterable, Identifiable, Sendable
         case (.floorMonstera, .pl): return "Duża Monstera"
         case (.pearlEcheveria, .en): return "Pearl Echeveria"
         case (.pearlEcheveria, .pl): return "Eszeweria perłowa"
+        case (.calathea, .en): return "Calathea"
+        case (.calathea, .pl): return "Kalatea"
         case (.blurryTestShot, .en): return "Blurry photo"
         case (.blurryTestShot, .pl): return "Nieostre zdjęcie"
         }
+    }
+
+    /// Maps an existing plant to a species-matched Simulator sample preset.
+    public static func matching(plant: PlantRecord?) -> SamplePlantPhotoPreset {
+        guard let plant else { return .floorMonstera }
+        let combined = "\(plant.nickname) \(plant.speciesCommon ?? "") \(plant.speciesScientific ?? "")".lowercased()
+        if combined.contains("ficus") || combined.contains("fikus") || combined.contains("fiddle") {
+            return .fiddleLeafFig
+        }
+        if combined.contains("echeveria") || combined.contains("succulent") || combined.contains("eszewe") {
+            return .pearlEcheveria
+        }
+        if combined.contains("calathea") || combined.contains("kalatea") {
+            return .calathea
+        }
+        return .floorMonstera
     }
 
     /// Generates genuine compressed JPEG bytes via CoreGraphics + ImageIO for realistic local pipeline testing.
@@ -75,6 +105,14 @@ public enum SamplePlantPhotoPreset: String, CaseIterable, Identifiable, Sendable
             context.fillEllipse(in: CGRect(x: 150, y: 400, width: 220, height: 260))
             context.fillEllipse(in: CGRect(x: 340, y: 440, width: 230, height: 270))
             context.fillEllipse(in: CGRect(x: 240, y: 540, width: 240, height: 240))
+        case .calathea:
+            context.setFillColor(red: 0.90, green: 0.87, blue: 0.82, alpha: 1)
+            context.fill(CGRect(x: 260, y: 150, width: 200, height: 195))
+            context.setFillColor(red: 0.22, green: 0.42, blue: 0.31, alpha: 1)
+            context.fillEllipse(in: CGRect(x: 165, y: 390, width: 170, height: 260))
+            context.fillEllipse(in: CGRect(x: 385, y: 390, width: 170, height: 260))
+            context.setFillColor(red: 0.36, green: 0.56, blue: 0.43, alpha: 1)
+            context.fillEllipse(in: CGRect(x: 270, y: 450, width: 180, height: 270))
         case .fiddleLeafFig, .blurryTestShot:
             context.setFillColor(red: 0.92, green: 0.90, blue: 0.86, alpha: 1)
             context.fill(CGRect(x: 255, y: 140, width: 210, height: 210))

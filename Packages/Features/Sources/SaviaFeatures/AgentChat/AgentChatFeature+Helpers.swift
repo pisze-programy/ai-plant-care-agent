@@ -38,29 +38,24 @@ extension AgentChatFeature {
             }
 
         case let .contextLoaded(rooms, plants, pendingOffline, loadedAt):
-            state.availableRooms = rooms
-            state.availablePlants = plants
-            state.hasPendingOfflineSync = pendingOffline
-            state.currentDate = loadedAt
-            if state.conversationScope == nil {
-                if let firstPlant = plants.first {
-                    state.conversationScope = .singlePlant(firstPlant)
-                } else if let firstRoom = rooms.first {
-                    state.conversationScope = .wholeRoom(firstRoom)
-                }
-            }
-            if state.items.isEmpty {
-                seedInitialConversationIfNeeded(state: &state)
-            }
-            return .none
+            return handleContextLoaded(
+                state: &state,
+                rooms: rooms,
+                plants: plants,
+                pendingOffline: pendingOffline,
+                loadedAt: loadedAt
+            )
 
         case let .selectScope(newScope):
-            guard state.conversationScope != newScope else { return .none }
-            state.conversationScope = newScope
-            state.items = []
-            state.pendingRetry = nil
-            seedInitialConversationIfNeeded(state: &state)
-            return .none
+            return handleSelectScope(state: &state, newScope: newScope)
+
+        case let .persistedThreadLoaded(threadId, persistedItems, thumbnails):
+            return handlePersistedThreadLoaded(
+                state: &state,
+                threadId: threadId,
+                persistedItems: persistedItems,
+                thumbnails: thumbnails
+            )
 
         case .backTapped:
             return .send(.delegate(.dismiss))
@@ -74,6 +69,73 @@ extension AgentChatFeature {
         default:
             return nil
         }
+    }
+
+    private func handleContextLoaded(
+        state: inout State,
+        rooms: [RoomRecord],
+        plants: [PlantRecord],
+        pendingOffline: Bool,
+        loadedAt: Date
+    ) -> Effect<Action> {
+        state.availableRooms = rooms
+        state.availablePlants = plants
+        state.hasPendingOfflineSync = pendingOffline
+        state.currentDate = loadedAt
+        if state.conversationScope == nil {
+            if let firstPlant = plants.first {
+                state.conversationScope = .singlePlant(firstPlant)
+            } else if let firstRoom = rooms.first {
+                state.conversationScope = .wholeRoom(firstRoom)
+            }
+        }
+        guard let scope = state.conversationScope else { return .none }
+        if let cached = state.itemsByThreadId[scope.threadId], !cached.isEmpty {
+            state.items = cached
+            return .none
+        }
+        if state.items.isEmpty {
+            return loadPersistedThreadEffect(scope: scope)
+        }
+        return .none
+    }
+
+    private func handleSelectScope(
+        state: inout State,
+        newScope: ChatConversationScope
+    ) -> Effect<Action> {
+        if let currentScope = state.conversationScope, !state.items.isEmpty {
+            state.itemsByThreadId[currentScope.threadId] = state.items
+        }
+        guard state.conversationScope != newScope else { return .none }
+        state.conversationScope = newScope
+        state.pendingRetry = nil
+        if let cached = state.itemsByThreadId[newScope.threadId], !cached.isEmpty {
+            state.items = cached
+            return .none
+        }
+        state.items = []
+        return loadPersistedThreadEffect(scope: newScope)
+    }
+
+    private func handlePersistedThreadLoaded(
+        state: inout State,
+        threadId: String,
+        persistedItems: [ChatTimelineItem],
+        thumbnails: [String: Data]
+    ) -> Effect<Action> {
+        for (key, value) in thumbnails {
+            state.thumbnailsByPhotoId[key] = value
+        }
+        guard state.conversationScope?.threadId == threadId else { return .none }
+        if !persistedItems.isEmpty {
+            state.items = IdentifiedArray(uniqueElements: persistedItems)
+            state.itemsByThreadId[threadId] = state.items
+        } else if state.items.isEmpty {
+            seedInitialConversationIfNeeded(state: &state)
+            state.itemsByThreadId[threadId] = state.items
+        }
+        return .none
     }
 
     private func reduceMessagingAndMedia(state: inout State, action: Action) -> Effect<Action>? {
@@ -100,8 +162,14 @@ extension AgentChatFeature {
             state.pendingRetry = nil
             return .none
 
-        case let .chatTurnResponse(runId, result):
-            return handleChatTurnResponse(state: &state, runId: runId, result: result)
+        case let .chatTurnResponse(runId, sentMessage, attachedPhotoIds, result):
+            return handleChatTurnResponse(
+                state: &state,
+                runId: runId,
+                sentMessage: sentMessage,
+                attachedPhotoIds: attachedPhotoIds,
+                result: result
+            )
 
         case let .quickChipTapped(chip):
             return handleQuickChipTap(state: &state, chip: chip)
@@ -117,7 +185,17 @@ extension AgentChatFeature {
             )
 
         case let .photoAttachmentSubmitted(rawData, caption):
-            return startPhotoIngest(state: &state, rawData: rawData, caption: caption)
+            let effectiveCaption: String?
+            if let explicit = caption, !explicit.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                effectiveCaption = explicit
+            } else {
+                let draft = state.composerText.trimmingCharacters(in: .whitespacesAndNewlines)
+                effectiveCaption = draft.isEmpty ? nil : draft
+                if !draft.isEmpty {
+                    state.composerText = ""
+                }
+            }
+            return startPhotoIngest(state: &state, rawData: rawData, caption: effectiveCaption)
 
         case let .photoIngestFinished(runId, imageData, caption, result):
             return handlePhotoIngestFinished(
@@ -136,8 +214,7 @@ extension AgentChatFeature {
     private func reduceCardsUndoAndSheets(state: inout State, action: Action) -> Effect<Action> {
         switch action {
         case let .toggleDiagnosisStep(itemId, cardId, stepId):
-            toggleStep(state: &state, itemId: itemId, cardId: cardId, stepId: stepId)
-            return .none
+            return toggleStepAndPersist(state: &state, itemId: itemId, cardId: cardId, stepId: stepId)
 
         case let .confirmationCardTapped(itemId, cardId, confirmed):
             return handleConfirmationTap(state: &state, itemId: itemId, cardId: cardId, confirmed: confirmed)
@@ -163,10 +240,13 @@ extension AgentChatFeature {
             return handleUndoCompleted(state: &state, auditId: auditId, result: result)
 
         case .composerPlusTapped:
-            let ml = state.currentPlant?.careProfile?.waterVolumeMl ?? 500
+            let plant = state.currentPlant
+            let waterMl: Int? = plant.flatMap { candidate in
+                candidate.canQuickWater ? candidate.careProfile?.waterVolumeMl : nil
+            }
             state.quickCareSheet = QuickCareSheetFeature.State(
-                suggestedWaterMl: ml,
-                plantName: state.currentPlant?.nickname
+                suggestedWaterMl: waterMl,
+                activePlant: plant
             )
             return .none
 
@@ -181,6 +261,8 @@ extension AgentChatFeature {
     private func handleChatTurnResponse(
         state: inout State,
         runId: UUID,
+        sentMessage: String,
+        attachedPhotoIds: [String],
         result: Result<ChatTurnResponse, SaviaError>
     ) -> Effect<Action> {
         guard state.inFlightRunID == runId else { return .none }
@@ -189,17 +271,22 @@ extension AgentChatFeature {
         switch result {
         case let .success(response):
             let createdAt = Date(timeIntervalSince1970: Double(response.assistantMessage.createdAt) / 1000.0)
+            let sanitizedChanges = response.quietChanges.map { ref -> QuietChangeReference in
+                var copy = ref
+                copy.summaryText = sanitizeQuietChangeSummary(ref.summaryText)
+                return copy
+            }
             let assistantItem = ChatTimelineItem(
                 id: response.assistantMessage.id,
                 kind: .assistantMessage(
                     text: response.assistantMessage.contentText,
                     quickChips: response.quickChips,
                     actionCards: response.actionCards,
-                    quietChanges: response.quietChanges
+                    quietChanges: sanitizedChanges
                 ),
                 timestamp: createdAt
             )
-            state.items.append(assistantItem)
+            appendItemAndCache(assistantItem, state: &state)
 
             for plant in response.updatedPlants {
                 if let idx = state.availablePlants.firstIndex(where: { $0.id == plant.id }) {
@@ -209,14 +296,21 @@ extension AgentChatFeature {
 
             let updatedPlants = response.updatedPlants
             let loggedActions = response.loggedActions
-            let messageRecord = response.assistantMessage
+            let scope = state.conversationScope
+            let seq = state.items.count
+            let persistItem = assistantItem
             return .run { send in
-                try? await databaseClient.upsertMessage(messageRecord)
+                if let scope {
+                    await persistTimelineItem(persistItem, seq: seq, scope: scope)
+                }
                 for plant in updatedPlants {
                     try? await databaseClient.upsertPlant(plant)
                 }
                 for logged in loggedActions {
                     try? await databaseClient.upsertCareAction(logged)
+                    if logged.actionType == .water {
+                        try? await databaseClient.completePendingWaterChecks(logged.plantId)
+                    }
                 }
                 if !updatedPlants.isEmpty || !loggedActions.isEmpty {
                     await send(.delegate(.plantsDidChange))
@@ -224,9 +318,9 @@ extension AgentChatFeature {
             }
 
         case let .failure(error):
-            let lastUserText = lastUserMessageText(in: state.items)
             state.pendingRetry = PendingChatRetry(
-                message: lastUserText,
+                message: sentMessage,
+                attachedPhotoIds: attachedPhotoIds,
                 errorMessage: error.consumerMessage(in: state.language)
             )
             return .none
@@ -259,8 +353,17 @@ extension AgentChatFeature {
             ),
             timestamp: now
         )
-        state.items.append(whisper)
-        return .send(.delegate(.plantsDidChange))
+        appendItemAndCache(whisper, state: &state)
+        let scope = state.conversationScope
+        let seq = state.items.count
+        return .merge(
+            .run { _ in
+                if let scope {
+                    await persistTimelineItem(whisper, seq: seq, scope: scope)
+                }
+            },
+            .send(.delegate(.plantsDidChange))
+        )
     }
 
     private func handlePhotoIngestFinished(
@@ -283,37 +386,47 @@ extension AgentChatFeature {
                     kind: .sendPhoto,
                     plantId: state.conversationScope?.plantId
                 )
-                state.items.append(
-                    ChatTimelineItem(
-                        id: "retake-\(uuid().uuidString.lowercased())",
-                        kind: .assistantMessage(
-                            text: guidance,
-                            quickChips: [retakeChip],
-                            actionCards: [],
-                            quietChanges: []
-                        ),
-                        timestamp: now
-                    )
+                let retakeItem = ChatTimelineItem(
+                    id: "retake-\(uuid().uuidString.lowercased())",
+                    kind: .assistantMessage(
+                        text: guidance,
+                        quickChips: [retakeChip],
+                        actionCards: [],
+                        quietChanges: []
+                    ),
+                    timestamp: now
                 )
+                appendItemAndCache(retakeItem, state: &state)
                 return .none
             }
 
-            state.items.append(
-                ChatTimelineItem(
-                    id: "photo-bubble-\(ingest.photo.id)",
-                    kind: .userPhoto(photoId: ingest.photo.id, imageData: imageData, caption: caption),
-                    timestamp: now
-                )
+            state.thumbnailsByPhotoId[ingest.photo.id] = imageData
+            let photoBubble = ChatTimelineItem(
+                id: "photo-bubble-\(ingest.photo.id)",
+                kind: .userPhoto(photoId: ingest.photo.id, imageData: imageData, caption: caption),
+                timestamp: now
             )
+            appendItemAndCache(photoBubble, state: &state)
+            let photoSeq = state.items.count
+            let photoScope = state.conversationScope
             state.inFlightRunID = nil
+
             let followUpText = caption ?? (
                 state.language == .pl ? "Spójrz proszę na to zdjęcie." : "Here is a quick photo update."
             )
-            return startChatTurn(
+            let turnEffect = startChatTurn(
                 state: &state,
                 message: followUpText,
                 attachedPhotoIds: [ingest.photo.id],
                 appendUserBubble: false
+            )
+            return .merge(
+                .run { _ in
+                    if let photoScope {
+                        await persistTimelineItem(photoBubble, seq: photoSeq, scope: photoScope)
+                    }
+                },
+                turnEffect
             )
 
         case let .failure(error):
@@ -338,6 +451,9 @@ extension AgentChatFeature {
                 if let restored = response.restoredPlant {
                     try? await databaseClient.upsertPlant(restored)
                 }
+                if let revertedActionId = response.revertedActionId {
+                    try? await databaseClient.markCareActionReverted(revertedActionId, response.undoneAt)
+                }
                 await send(.undoCompleted(auditId: auditId, .success(response)))
             } catch let error as SaviaError {
                 await send(.undoCompleted(auditId: auditId, .failure(error)))
@@ -355,21 +471,23 @@ extension AgentChatFeature {
         switch result {
         case let .success(response):
             markQuietChangeUndone(auditId: auditId, items: &state.items)
+            if let threadId = state.conversationScope?.threadId {
+                state.itemsByThreadId[threadId] = state.items
+            }
             if let restored = response.restoredPlant,
                let idx = state.availablePlants.firstIndex(where: { $0.id == restored.id }) {
                 state.availablePlants[idx] = restored
             }
-            state.items.append(
-                ChatTimelineItem(
-                    id: "undo-note-\(uuid().uuidString.lowercased())",
-                    kind: .loggedWhisper(
-                        summaryText: response.consumerConfirmation,
-                        quietChange: nil,
-                        isOfflineQueued: false
-                    ),
-                    timestamp: now
-                )
+            let note = ChatTimelineItem(
+                id: "undo-note-\(uuid().uuidString.lowercased())",
+                kind: .loggedWhisper(
+                    summaryText: response.consumerConfirmation,
+                    quietChange: nil,
+                    isOfflineQueued: false
+                ),
+                timestamp: now
             )
+            appendItemAndCache(note, state: &state)
             return .send(.delegate(.plantsDidChange))
 
         case let .failure(error):
@@ -388,7 +506,12 @@ extension AgentChatFeature {
         state.quickCareSheet = nil
         switch sheetAction {
         case let .sendPhoto(data, caption):
-            return startPhotoIngest(state: &state, rawData: data, caption: caption)
+            let draft = state.composerText.trimmingCharacters(in: .whitespacesAndNewlines)
+            let resolvedCaption = caption ?? (draft.isEmpty ? nil : draft)
+            if caption == nil && !draft.isEmpty {
+                state.composerText = ""
+            }
+            return startPhotoIngest(state: &state, rawData: data, caption: resolvedCaption)
         case let .logWatering(amountMl):
             let strings = SaviaStrings(state.language)
             let formatted = state.unit.formatVolume(ml: amountMl, language: state.language)
@@ -400,17 +523,17 @@ extension AgentChatFeature {
                 plantId: state.conversationScope?.plantId ?? state.availablePlants.first?.id
             )
             return handleQuickChipTap(state: &state, chip: chip)
-        case .logSoilCheck:
+        case let .logSoilCheck(isDry):
             let strings = SaviaStrings(state.language)
             let chip = ActionChip(
                 id: "sheet-soil-\(uuid().uuidString.lowercased())",
-                title: strings.chatStillDampChip,
-                kind: .soilStillDamp,
+                title: isDry ? strings.chatSoilDryChip : strings.chatStillDampChip,
+                kind: isDry ? .soilDry : .soilStillDamp,
                 plantId: state.conversationScope?.plantId ?? state.availablePlants.first?.id
             )
             return handleQuickChipTap(state: &state, chip: chip)
         case .prefillOtherCare:
-            state.composerText = state.language == .pl ? "Przycięłam " : "I pruned "
+            state.composerText = state.language == .pl ? "Przycięto " : "I pruned "
             return .none
         case .dismiss:
             return .none
@@ -427,21 +550,24 @@ extension AgentChatFeature {
         let runId = uuid()
         state.inFlightRunID = runId
         state.pendingRetry = nil
+        var userBubbleToPersist: ChatTimelineItem?
         if appendUserBubble {
             state.composerText = ""
-            state.items.append(
-                ChatTimelineItem(
-                    id: "user-\(runId.uuidString.lowercased())",
-                    kind: .userMessage(text: message),
-                    timestamp: now
-                )
+            let userBubble = ChatTimelineItem(
+                id: "user-\(runId.uuidString.lowercased())",
+                kind: .userMessage(text: message),
+                timestamp: now
             )
+            appendItemAndCache(userBubble, state: &state)
+            userBubbleToPersist = userBubble
         }
 
+        let scope = state.conversationScope
+        let userSeq = state.items.count
         let request = ChatTurnRequest(
-            threadId: state.conversationScope?.threadId,
-            plantId: state.conversationScope?.plantId,
-            roomId: state.conversationScope?.roomId,
+            threadId: scope?.threadId,
+            plantId: scope?.plantId,
+            roomId: scope?.roomId,
             message: message,
             attachedPhotoIds: attachedPhotoIds,
             language: state.language,
@@ -449,14 +575,39 @@ extension AgentChatFeature {
             idempotencyKey: runId.uuidString
         )
 
+        let bubbleToPersist = userBubbleToPersist
         return .run { send in
+            if let bubbleToPersist, let scope {
+                await persistTimelineItem(bubbleToPersist, seq: userSeq, scope: scope)
+            }
             do {
                 let response = try await apiClient.sendChatTurn(request)
-                await send(.chatTurnResponse(runId: runId, .success(response)))
+                await send(
+                    .chatTurnResponse(
+                        runId: runId,
+                        sentMessage: message,
+                        attachedPhotoIds: attachedPhotoIds,
+                        .success(response)
+                    )
+                )
             } catch let error as SaviaError {
-                await send(.chatTurnResponse(runId: runId, .failure(error)))
+                await send(
+                    .chatTurnResponse(
+                        runId: runId,
+                        sentMessage: message,
+                        attachedPhotoIds: attachedPhotoIds,
+                        .failure(error)
+                    )
+                )
             } catch {
-                await send(.chatTurnResponse(runId: runId, .failure(.serverUnavailable)))
+                await send(
+                    .chatTurnResponse(
+                        runId: runId,
+                        sentMessage: message,
+                        attachedPhotoIds: attachedPhotoIds,
+                        .failure(.serverUnavailable)
+                    )
+                )
             }
         }
     }
@@ -464,10 +615,13 @@ extension AgentChatFeature {
     func handleQuickChipTap(state: inout State, chip: ActionChip) -> Effect<Action> {
         switch chip.kind {
         case .sendPhoto:
-            let ml = state.currentPlant?.careProfile?.waterVolumeMl ?? 500
+            let plant = state.currentPlant
+            let waterMl: Int? = plant.flatMap { candidate in
+                candidate.canQuickWater ? candidate.careProfile?.waterVolumeMl : nil
+            }
             state.quickCareSheet = QuickCareSheetFeature.State(
-                suggestedWaterMl: ml,
-                plantName: state.currentPlant?.nickname
+                suggestedWaterMl: waterMl,
+                activePlant: plant
             )
             return .none
 
@@ -510,6 +664,9 @@ extension AgentChatFeature {
             do {
                 let response = try await apiClient.logCareAction(request)
                 try? await databaseClient.upsertCareAction(response.careAction)
+                if actionType == .water {
+                    try? await databaseClient.completePendingWaterChecks(targetPlantId)
+                }
                 if let updated = response.updatedPlant {
                     try? await databaseClient.upsertPlant(updated)
                 }
@@ -536,6 +693,9 @@ extension AgentChatFeature {
                     updatedAt: nowMs
                 )
                 try? await databaseClient.upsertCareAction(offlineAction)
+                if actionType == .water {
+                    try? await databaseClient.completePendingWaterChecks(targetPlantId)
+                }
                 if let encoded = try? JSONEncoder().encode(request),
                    let json = String(data: encoded, encoding: .utf8) {
                     let item = OfflineQueueItem(
@@ -632,12 +792,18 @@ extension AgentChatFeature {
         }
     }
 
-    private func toggleStep(state: inout State, itemId: String, cardId: String, stepId: String) {
+    private func toggleStepAndPersist(
+        state: inout State,
+        itemId: String,
+        cardId: String,
+        stepId: String
+    ) -> Effect<Action> {
         guard var item = state.items[id: itemId],
+              let idx = state.items.index(id: itemId),
               case .assistantMessage(let text, let chips, var cards, let quietChanges) = item.kind,
               let cardIdx = cards.firstIndex(where: { $0.id == cardId }),
               let stepIdx = cards[cardIdx].steps.firstIndex(where: { $0.id == stepId }) else {
-            return
+            return .none
         }
         cards[cardIdx].steps[stepIdx].isCompleted.toggle()
         item.kind = .assistantMessage(
@@ -647,6 +813,15 @@ extension AgentChatFeature {
             quietChanges: quietChanges
         )
         state.items[id: itemId] = item
+        if let scope = state.conversationScope {
+            state.itemsByThreadId[scope.threadId] = state.items
+            let updatedItem = item
+            let seq = idx + 1
+            return .run { _ in
+                await persistTimelineItem(updatedItem, seq: seq, scope: scope)
+            }
+        }
+        return .none
     }
 
     private func handleConfirmationTap(
@@ -667,159 +842,20 @@ extension AgentChatFeature {
             quietChanges: quietChanges
         )
         state.items[id: itemId] = item
+        if let threadId = state.conversationScope?.threadId {
+            state.itemsByThreadId[threadId] = state.items
+        }
         let reply = confirmed
             ? (state.language == .pl ? "Potwierdzam usunięcie." : "Confirmed, please remove it.")
             : (state.language == .pl ? "Zostawmy tę roślinę." : "Keep this plant.")
         return startChatTurn(state: &state, message: reply, attachedPhotoIds: [], appendUserBubble: true)
     }
 
-    func seedInitialConversationIfNeeded(state: inout State) {
-        guard let scope = state.conversationScope else { return }
-        switch scope {
-        case let .singlePlant(plant):
-            if plant.healthStatus == .watch || plant.careProfile?.activeRecoveryPlan != nil {
-                state.items = [makeFicusHelpItem(plant: plant, state: state)]
-            } else {
-                state.items = [makeMorningCheckInItem(plant: plant, state: state)]
-            }
-        case let .wholeRoom(room):
-            state.items = [makeRoomScopeIntroItem(room: room, state: state)]
+    private func appendItemAndCache(_ item: ChatTimelineItem, state: inout State) {
+        state.items.append(item)
+        if let threadId = state.conversationScope?.threadId {
+            state.itemsByThreadId[threadId] = state.items
         }
-    }
-
-    private func makeFicusHelpItem(plant: PlantRecord, state: State) -> ChatTimelineItem {
-        let strings = SaviaStrings(state.language)
-        let depth = state.unit.formatDepth(cm: 5.0, language: state.language)
-        let card = ActionCard(
-            id: "seed-diagnosis-\(plant.id)",
-            kind: .diagnosisPlan,
-            title: strings.text(
-                en: "Too much moisture & winter light",
-                pl: "Zbyt wilgotna ziemia i zimowe światło"
-            ),
-            roomReassurance: strings.text(
-                en: "Good news — your Monstera and Golden Pothos look healthy, so it is not spreading.",
-                pl: "Dobra wiadomość — Twoja Monstera i Epipremnum wyglądają zdrowo, więc to się nie przenosi."
-            ),
-            steps: [
-                DiagnosisStep(
-                    id: "s1",
-                    title: strings.text(
-                        en: "Skip watering until top \(depth) feels dry",
-                        pl: "Wstrzymaj podlewanie aż górne \(depth) przeschnie"
-                    ),
-                    isCompleted: true
-                ),
-                DiagnosisStep(
-                    id: "s2",
-                    title: strings.text(
-                        en: "Empty saucer 10 min after watering",
-                        pl: "Wylej wodę z podstawki po 10 minutach"
-                    )
-                ),
-                DiagnosisStep(
-                    id: "s3",
-                    title: strings.text(
-                        en: "Send a quick follow-up photo in 4 days",
-                        pl: "Wyślij krótkie zdjęcie kontrolne za 4 dni"
-                    )
-                )
-            ],
-            sourceAttribution: strings.text(
-                en: "Care notes verified with RHS",
-                pl: "Wskazówki potwierdzone przez RHS"
-            ),
-            comparison: PhotoComparisonPayload(
-                title: strings.text(en: "Your Ficus · Nov 28 → Today", pl: "Twój Fikus · 28 lis → Dziś"),
-                earlierPhotoId: "photo-ficus-nov28",
-                recentPhotoId: "photo-ficus-today",
-                earlierLabel: strings.text(en: "Nov 28", pl: "28 lis"),
-                recentLabel: strings.chatTodayLabel,
-                observationNote: strings.text(
-                    en: "The lower leaf edge has yellowed over the last two weeks while soil stayed cool.",
-                    pl: "Brzeg dolnego liścia zżółkł przez ostatnie dwa tygodnie przy chłodnej ziemi."
-                )
-            )
-        )
-        return ChatTimelineItem(
-            id: "seed-help-\(plant.id)",
-            kind: .assistantMessage(
-                text: strings.text(
-                    en: "I compared today's leaf check with late November. Here is a calm recovery plan.",
-                    pl: "Porównałam dzisiejszy stan z końcem listopada. Oto spokojny plan powrotu do formy."
-                ),
-                quickChips: [],
-                actionCards: [card],
-                quietChanges: []
-            ),
-            timestamp: state.currentDate
-        )
-    }
-
-    private func makeMorningCheckInItem(plant: PlantRecord, state: State) -> ChatTimelineItem {
-        let strings = SaviaStrings(state.language)
-        let volumeMl = plant.careProfile?.waterVolumeMl ?? 500
-        let formatted = state.unit.formatVolume(ml: volumeMl, language: state.language)
-        let interval = plant.careProfile?.baseCheckIntervalDays ?? 8
-        let greeting = strings.text(
-            en: "It has been \(interval) days since \(plant.nickname)'s last watering. "
-                + "If the top soil feels dry, pour about \(formatted) today.",
-            pl: "Dzień dobry! Minęło \(strings.dayCount(interval)) od ostatniego podlania (\(plant.nickname)). "
-                + "Jeśli ziemia z wierzchu jest sucha, wlej dziś ok. \(formatted)."
-        )
-        let chips = [
-            ActionChip(
-                id: "seed-water-\(plant.id)",
-                title: strings.wateredVolume(formatted),
-                kind: .logWater,
-                amountMl: volumeMl,
-                plantId: plant.id
-            ),
-            ActionChip(
-                id: "seed-damp-\(plant.id)",
-                title: strings.chatStillDampChip,
-                kind: .soilStillDamp,
-                plantId: plant.id
-            ),
-            ActionChip(
-                id: "seed-photo-\(plant.id)",
-                title: strings.chatSendPhotoChip,
-                kind: .sendPhoto,
-                plantId: plant.id
-            )
-        ]
-        return ChatTimelineItem(
-            id: "seed-checkin-\(plant.id)",
-            kind: .assistantMessage(
-                text: greeting,
-                quickChips: chips,
-                actionCards: [],
-                quietChanges: []
-            ),
-            timestamp: state.currentDate
-        )
-    }
-
-    private func makeRoomScopeIntroItem(room: RoomRecord, state: State) -> ChatTimelineItem {
-        let strings = SaviaStrings(state.language)
-        let roomLabel = strings.localizedRoomName(room.name)
-        let count = state.availablePlants.filter { $0.roomId == room.id }.count
-        let greeting = strings.text(
-            en: "You are chatting about \(roomLabel) (\(strings.plantCount(count))). "
-                + "Tell me if you watered the room or want to adjust reminders.",
-            pl: "Rozmawiasz o pokoju \(roomLabel) (\(strings.plantCount(count))). "
-                + "Daj znać, jeśli podlałeś wszystkie rośliny lub chcesz coś zmienić."
-        )
-        return ChatTimelineItem(
-            id: "seed-room-\(room.id)",
-            kind: .assistantMessage(
-                text: greeting,
-                quickChips: [],
-                actionCards: [],
-                quietChanges: []
-            ),
-            timestamp: state.currentDate
-        )
     }
 
     private func markQuietChangeUndone(auditId: String, items: inout IdentifiedArrayOf<ChatTimelineItem>) {
@@ -852,14 +888,5 @@ extension AgentChatFeature {
                 break
             }
         }
-    }
-
-    private func lastUserMessageText(in items: IdentifiedArrayOf<ChatTimelineItem>) -> String {
-        for item in items.reversed() {
-            if case let .userMessage(text) = item.kind {
-                return text
-            }
-        }
-        return ""
     }
 }

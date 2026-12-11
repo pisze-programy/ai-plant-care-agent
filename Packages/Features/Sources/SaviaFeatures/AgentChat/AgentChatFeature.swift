@@ -18,6 +18,8 @@ public struct AgentChatFeature: Sendable {
         public var availableRooms: [RoomRecord] = []
         public var availablePlants: [PlantRecord] = []
         public var items: IdentifiedArrayOf<ChatTimelineItem> = []
+        public var itemsByThreadId: [String: IdentifiedArrayOf<ChatTimelineItem>] = [:]
+        public var thumbnailsByPhotoId: [String: Data] = [:]
         public var composerText: String = ""
         /// Client Anti-Loop Guard: blocks concurrent double-sends while a turn is in flight.
         public var inFlightRunID: UUID?
@@ -73,11 +75,21 @@ public struct AgentChatFeature: Sendable {
             loadedAt: Date
         )
         case selectScope(ChatConversationScope)
+        case persistedThreadLoaded(
+            threadId: String,
+            items: [ChatTimelineItem],
+            thumbnails: [String: Data]
+        )
         case sendMessageTapped
         case sendQuickPrompt(String)
         case retryTapped
         case dismissErrorBanner
-        case chatTurnResponse(runId: UUID, Result<ChatTurnResponse, SaviaError>)
+        case chatTurnResponse(
+            runId: UUID,
+            sentMessage: String,
+            attachedPhotoIds: [String],
+            Result<ChatTurnResponse, SaviaError>
+        )
         case quickChipTapped(ActionChip)
         case chipCareLogged(
             runId: UUID,

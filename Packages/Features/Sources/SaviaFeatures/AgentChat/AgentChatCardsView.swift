@@ -3,11 +3,13 @@ import DesignSystem
 import SwiftUI
 
 /// Renders calm consumer cards inside `AgentChatView`:
-/// side-by-side photo comparison, 3-step tap-off recovery checklist, and destructive confirmation.
+/// side-by-side photo comparison, 3-step tap-off recovery checklist, care confirmations, and destructive confirmation.
 struct AgentChatActionCardView: View {
     let itemId: String
     let card: ActionCard
     let language: AppLanguage
+    let activePlant: PlantRecord?
+    let thumbnailsByPhotoId: [String: Data]
     let onToggleStep: (String) -> Void
     let onConfirmDestructive: (Bool) -> Void
 
@@ -18,24 +20,47 @@ struct AgentChatActionCardView: View {
                 photoComparisonCard(comparison: comparison)
             }
 
-            if card.kind == .diagnosisPlan || !card.steps.isEmpty {
+            switch card.kind {
+            case .diagnosisPlan:
                 diagnosisPlanCard(strings: strings)
-            } else if card.kind == .confirmationRequired {
+            case .confirmationRequired:
                 destructiveConfirmationCard(strings: strings)
+            case .careConfirmation:
+                careConfirmationCard()
+            case .photoComparison:
+                if card.comparison == nil {
+                    careConfirmationCard()
+                }
             }
         }
     }
 
     private func photoComparisonCard(comparison: PhotoComparisonPayload) -> some View {
-        SaviaWhiteCard(cornerRadius: SaviaRadius.lg, padding: SaviaSpacing.md) {
+        let earlierData = thumbnailsByPhotoId[comparison.earlierPhotoId]
+        let recentData = thumbnailsByPhotoId[comparison.recentPhotoId]
+        let isFicus = activePlant.map {
+            "\($0.nickname) \($0.speciesCommon ?? "")".lowercased().contains("ficus")
+                || "\($0.nickname) \($0.speciesCommon ?? "")".lowercased().contains("fikus")
+                || "\($0.nickname) \($0.speciesCommon ?? "")".lowercased().contains("fiddle")
+        } ?? true
+
+        return SaviaWhiteCard(cornerRadius: SaviaRadius.lg, padding: SaviaSpacing.md) {
             VStack(alignment: .leading, spacing: SaviaSpacing.md) {
                 Text(comparison.title)
                     .font(SaviaTypography.uiSectionHead)
                     .foregroundStyle(SaviaColors.inkPrimary)
 
                 HStack(spacing: SaviaSpacing.sm) {
-                    comparisonPhotoTile(subject: .ficusHealthyLeaf, badge: comparison.earlierLabel)
-                    comparisonPhotoTile(subject: .ficusYellowedLeaf, badge: comparison.recentLabel)
+                    comparisonPhotoTile(
+                        imageData: earlierData,
+                        fallbackSubject: isFicus ? .ficusHealthyLeaf : .genericPlant,
+                        badge: comparison.earlierLabel
+                    )
+                    comparisonPhotoTile(
+                        imageData: recentData,
+                        fallbackSubject: isFicus ? .ficusYellowedLeaf : .genericPlant,
+                        badge: comparison.recentLabel
+                    )
                 }
 
                 Text(comparison.observationNote)
@@ -46,18 +71,27 @@ struct AgentChatActionCardView: View {
     }
 
     private func comparisonPhotoTile(
-        subject: BotanicalPortraitView.Subject,
+        imageData: Data?,
+        fallbackSubject: BotanicalPortraitView.Subject,
         badge: String
     ) -> some View {
         ZStack(alignment: .bottomLeading) {
-            BotanicalPortraitView(subject: subject)
-                .frame(height: 108)
-                .frame(maxWidth: .infinity)
-                .clipShape(RoundedRectangle(cornerRadius: SaviaRadius.sm, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: SaviaRadius.sm, style: .continuous)
-                        .strokeBorder(SaviaColors.borderDivider, lineWidth: 1)
-                )
+            Group {
+                if let imageData {
+                    BotanicalPortraitView(subject: fallbackSubject, imageData: imageData)
+                } else if let plant = activePlant, fallbackSubject == .genericPlant {
+                    BotanicalPortraitView(plant: plant)
+                } else {
+                    BotanicalPortraitView(subject: fallbackSubject)
+                }
+            }
+            .frame(height: 108)
+            .frame(maxWidth: .infinity)
+            .clipShape(RoundedRectangle(cornerRadius: SaviaRadius.sm, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: SaviaRadius.sm, style: .continuous)
+                    .strokeBorder(SaviaColors.borderDivider, lineWidth: 1)
+            )
 
             Text(badge)
                 .font(SaviaTypography.uiPill)
@@ -76,6 +110,12 @@ struct AgentChatActionCardView: View {
                     .font(SaviaTypography.displayCardTitle)
                     .foregroundStyle(SaviaColors.inkPrimary)
 
+                if let subtitle = card.subtitle, !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(SaviaTypography.uiBody)
+                        .foregroundStyle(SaviaColors.inkSecondary)
+                }
+
                 if let reassurance = card.roomReassurance, !reassurance.isEmpty {
                     Text(reassurance)
                         .font(SaviaTypography.uiCaption)
@@ -88,11 +128,13 @@ struct AgentChatActionCardView: View {
                         )
                 }
 
-                VStack(spacing: SaviaSpacing.sm) {
-                    ForEach(Array(card.steps.enumerated()), id: \.element.id) { index, step in
-                        diagnosisStepRow(index: index + 1, step: step, strings: strings)
-                        if step.id != card.steps.last?.id {
-                            Divider().overlay(SaviaColors.borderDivider)
+                if !card.steps.isEmpty {
+                    VStack(spacing: SaviaSpacing.sm) {
+                        ForEach(Array(card.steps.enumerated()), id: \.element.id) { index, step in
+                            diagnosisStepRow(index: index + 1, step: step, strings: strings)
+                            if step.id != card.steps.last?.id {
+                                Divider().overlay(SaviaColors.borderDivider)
+                            }
                         }
                     }
                 }
@@ -108,6 +150,28 @@ struct AgentChatActionCardView: View {
                             .foregroundStyle(SaviaColors.inkTertiary)
                     }
                 }
+            }
+        }
+    }
+
+    private func careConfirmationCard() -> some View {
+        SaviaWhiteCard(cornerRadius: SaviaRadius.lg, padding: SaviaSpacing.md) {
+            HStack(alignment: .top, spacing: SaviaSpacing.sm) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 16))
+                    .foregroundStyle(SaviaColors.sagePrimary)
+                    .padding(.top, 2)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(card.title)
+                        .font(SaviaTypography.uiButton)
+                        .foregroundStyle(SaviaColors.inkPrimary)
+                    if let subtitle = card.subtitle, !subtitle.isEmpty {
+                        Text(subtitle)
+                            .font(SaviaTypography.uiCaption)
+                            .foregroundStyle(SaviaColors.inkSecondary)
+                    }
+                }
+                Spacer(minLength: 0)
             }
         }
     }
@@ -151,7 +215,7 @@ struct AgentChatActionCardView: View {
                 Text(card.title)
                     .font(SaviaTypography.displayCardTitle)
                     .foregroundStyle(SaviaColors.inkPrimary)
-                if let subtitle = card.subtitle {
+                if let subtitle = card.subtitle, !subtitle.isEmpty {
                     Text(subtitle)
                         .font(SaviaTypography.uiBody)
                         .foregroundStyle(SaviaColors.inkSecondary)
@@ -181,7 +245,7 @@ struct QuietChangePopoverView: View {
         let strings = SaviaStrings(language)
         VStack(alignment: .leading, spacing: SaviaSpacing.md) {
             HStack {
-                Text(reference.summaryText)
+                Text(sanitizeQuietChangeSummary(reference.summaryText))
                     .font(SaviaTypography.displayCardTitle)
                     .foregroundStyle(SaviaColors.inkPrimary)
                 Spacer()

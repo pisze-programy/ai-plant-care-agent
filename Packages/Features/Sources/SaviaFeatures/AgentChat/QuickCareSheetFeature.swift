@@ -11,12 +11,12 @@ public struct QuickCareSheetFeature: Sendable {
     public struct State: Equatable {
         @Shared(.appStorage(AppGroupConstants.appLanguageKey)) public var language: AppLanguage = .en
         @Shared(.appStorage(AppGroupConstants.measurementUnitKey)) public var unit: MeasurementUnit = .metric
-        public var suggestedWaterMl: Int
-        public var plantName: String?
+        public var suggestedWaterMl: Int?
+        public var activePlant: PlantRecord?
 
-        public init(suggestedWaterMl: Int = 500, plantName: String? = nil) {
+        public init(suggestedWaterMl: Int? = 500, activePlant: PlantRecord? = nil) {
             self.suggestedWaterMl = suggestedWaterMl
-            self.plantName = plantName
+            self.activePlant = activePlant
         }
     }
 
@@ -26,7 +26,8 @@ public struct QuickCareSheetFeature: Sendable {
         case sampleHealthyPhotoTapped
         case sampleBlurryPhotoTapped
         case logWateringTapped
-        case soilCheckTapped
+        case soilDryTapped
+        case soilStillDampTapped
         case otherCareTapped
         case closeTapped
         case delegate(Delegate)
@@ -35,7 +36,7 @@ public struct QuickCareSheetFeature: Sendable {
         public enum Delegate: Equatable, Sendable {
             case sendPhoto(Data, caption: String?)
             case logWatering(amountMl: Int)
-            case logSoilCheck
+            case logSoilCheck(isDry: Bool)
             case prefillOtherCare
             case dismiss
         }
@@ -47,14 +48,16 @@ public struct QuickCareSheetFeature: Sendable {
         Reduce { state, action in
             switch action {
             case .takePhotoTapped:
-                let sampleData = SamplePlantPhotoPreset.floorMonstera.makeSampleJPEGData()
+                let preset = SamplePlantPhotoPreset.matching(plant: state.activePlant)
+                let sampleData = preset.makeSampleJPEGData()
                 return .send(.delegate(.sendPhoto(sampleData, caption: nil)))
 
             case let .photoLibraryPicked(data):
                 return .send(.delegate(.sendPhoto(data, caption: nil)))
 
             case .sampleHealthyPhotoTapped:
-                let sampleData = SamplePlantPhotoPreset.floorMonstera.makeSampleJPEGData()
+                let preset = SamplePlantPhotoPreset.matching(plant: state.activePlant)
+                let sampleData = preset.makeSampleJPEGData()
                 let caption = state.language == .pl
                     ? "Gotowe! Właśnie rozwija się nowy liść."
                     : "Done! A new leaf is unfurling."
@@ -65,10 +68,14 @@ public struct QuickCareSheetFeature: Sendable {
                 return .send(.delegate(.sendPhoto(blurry, caption: nil)))
 
             case .logWateringTapped:
-                return .send(.delegate(.logWatering(amountMl: state.suggestedWaterMl)))
+                guard let amountMl = state.suggestedWaterMl else { return .none }
+                return .send(.delegate(.logWatering(amountMl: amountMl)))
 
-            case .soilCheckTapped:
-                return .send(.delegate(.logSoilCheck))
+            case .soilDryTapped:
+                return .send(.delegate(.logSoilCheck(isDry: true)))
+
+            case .soilStillDampTapped:
+                return .send(.delegate(.logSoilCheck(isDry: false)))
 
             case .otherCareTapped:
                 return .send(.delegate(.prefillOtherCare))
@@ -94,95 +101,106 @@ public struct QuickCareSheetView: View {
 
     public var body: some View {
         let strings = SaviaStrings(store.language)
-        let formattedWater = store.unit.formatVolume(ml: store.suggestedWaterMl, language: store.language)
 
-        VStack(alignment: .leading, spacing: SaviaSpacing.lg) {
-            HStack {
-                Text(strings.quickCareTitle)
-                    .font(SaviaTypography.displaySheetTitle)
-                    .foregroundStyle(SaviaColors.inkPrimary)
-                Spacer()
-                Button {
-                    store.send(.closeTapped)
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(SaviaColors.inkSecondary)
-                        .frame(width: 32, height: 32)
-                        .background(SaviaColors.surfaceRecessed, in: Circle())
-                }
-                .buttonStyle(.plain)
-            }
-
-            VStack(spacing: SaviaSpacing.sm) {
-                quickRow(
-                    icon: "camera.fill",
-                    tint: SaviaColors.sagePrimary,
-                    badgeFill: SaviaColors.sageTint,
-                    title: strings.quickCareTakePhoto
-                ) {
-                    if CameraCapturePicker.isCameraAvailable {
-                        isShowingCameraPicker = true
-                    } else {
-                        store.send(.takePhotoTapped)
+        ScrollView {
+            VStack(alignment: .leading, spacing: SaviaSpacing.lg) {
+                HStack {
+                    Text(strings.quickCareTitle)
+                        .font(SaviaTypography.displaySheetTitle)
+                        .foregroundStyle(SaviaColors.inkPrimary)
+                    Spacer()
+                    Button {
+                        store.send(.closeTapped)
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(SaviaColors.inkSecondary)
+                            .frame(width: 32, height: 32)
+                            .background(SaviaColors.surfaceRecessed, in: Circle())
                     }
+                    .buttonStyle(.plain)
                 }
 
-                PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
-                    QuickCareRowLabel(
-                        icon: "photo.on.rectangle",
+                VStack(spacing: SaviaSpacing.sm) {
+                    quickRow(
+                        icon: "camera.fill",
                         tint: SaviaColors.sagePrimary,
                         badgeFill: SaviaColors.sageTint,
-                        title: strings.quickCarePhotoLibrary
-                    )
-                }
-                .buttonStyle(.plain)
-
-                quickRow(
-                    icon: "drop.fill",
-                    tint: SaviaColors.waterPrimary,
-                    badgeFill: SaviaColors.waterTint,
-                    title: "\(strings.quickCareLogWatering) · \(formattedWater)"
-                ) {
-                    store.send(.logWateringTapped)
-                }
-
-                quickRow(
-                    icon: "hand.point.up.left.fill",
-                    tint: SaviaColors.ochrePrimary,
-                    badgeFill: SaviaColors.ochreTint,
-                    title: strings.quickCareSoilCheck
-                ) {
-                    store.send(.soilCheckTapped)
-                }
-
-                quickRow(
-                    icon: "scissors",
-                    tint: SaviaColors.inkSecondary,
-                    badgeFill: SaviaColors.surfaceRecessed,
-                    title: strings.quickCareOtherCare
-                ) {
-                    store.send(.otherCareTapped)
-                }
-            }
-
-            #if targetEnvironment(simulator)
-            VStack(alignment: .leading, spacing: SaviaSpacing.xs) {
-                Divider().overlay(SaviaColors.borderDivider)
-                HStack(spacing: SaviaSpacing.sm) {
-                    SaviaSecondaryButton(strings.quickCareSampleHealthy, systemImage: "leaf.fill") {
-                        store.send(.sampleHealthyPhotoTapped)
+                        title: strings.quickCareTakePhoto
+                    ) {
+                        if CameraCapturePicker.isCameraAvailable {
+                            isShowingCameraPicker = true
+                        } else {
+                            store.send(.takePhotoTapped)
+                        }
                     }
-                    SaviaSecondaryButton(strings.quickCareSampleBlurry, systemImage: "camera.metering.unknown") {
-                        store.send(.sampleBlurryPhotoTapped)
+
+                    PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
+                        QuickCareRowLabel(
+                            icon: "photo.on.rectangle",
+                            tint: SaviaColors.sagePrimary,
+                            badgeFill: SaviaColors.sageTint,
+                            title: strings.quickCarePhotoLibrary
+                        )
+                    }
+                    .buttonStyle(.plain)
+
+                    if let waterMl = store.suggestedWaterMl {
+                        let formattedWater = store.unit.formatVolume(ml: waterMl, language: store.language)
+                        quickRow(
+                            icon: "drop.fill",
+                            tint: SaviaColors.waterPrimary,
+                            badgeFill: SaviaColors.waterTint,
+                            title: "\(strings.quickCareLogWatering) · \(formattedWater)"
+                        ) {
+                            store.send(.logWateringTapped)
+                        }
+                    }
+
+                    quickRow(
+                        icon: "sun.max.fill",
+                        tint: SaviaColors.ochrePrimary,
+                        badgeFill: SaviaColors.ochreTint,
+                        title: strings.quickCareSoilDry
+                    ) {
+                        store.send(.soilDryTapped)
+                    }
+
+                    quickRow(
+                        icon: "humidity.fill",
+                        tint: SaviaColors.waterPrimary,
+                        badgeFill: SaviaColors.waterTint,
+                        title: strings.quickCareSoilDamp
+                    ) {
+                        store.send(.soilStillDampTapped)
+                    }
+
+                    quickRow(
+                        icon: "scissors",
+                        tint: SaviaColors.inkSecondary,
+                        badgeFill: SaviaColors.surfaceRecessed,
+                        title: strings.quickCareOtherCare
+                    ) {
+                        store.send(.otherCareTapped)
                     }
                 }
-            }
-            #endif
 
-            Spacer(minLength: 0)
+                #if targetEnvironment(simulator)
+                VStack(alignment: .leading, spacing: SaviaSpacing.xs) {
+                    Divider().overlay(SaviaColors.borderDivider)
+                    HStack(spacing: SaviaSpacing.sm) {
+                        SaviaSecondaryButton(strings.quickCareSampleHealthy, systemImage: "leaf.fill") {
+                            store.send(.sampleHealthyPhotoTapped)
+                        }
+                        SaviaSecondaryButton(strings.quickCareSampleBlurry, systemImage: "camera.metering.unknown") {
+                            store.send(.sampleBlurryPhotoTapped)
+                        }
+                    }
+                }
+                #endif
+            }
+            .padding(SaviaSpacing.xl)
         }
-        .padding(SaviaSpacing.xl)
         .background(SaviaColors.canvasCeramic.ignoresSafeArea())
         .onChange(of: selectedPhotoItem) { _, newValue in
             guard let item = newValue else { return }

@@ -105,6 +105,7 @@ public struct RoomsFeedFeature: Sendable {
         @CasePathable
         public enum Delegate: Equatable, Sendable {
             case openCamera
+            case openChat
             case openPlantChat(PlantRecord)
             case openRoomJournal(RoomRecord)
         }
@@ -122,9 +123,13 @@ public struct RoomsFeedFeature: Sendable {
     public var body: some ReducerOf<Self> {
         Reduce { state, action in
             switch action {
-            case .onAppear, .refresh:
+            case .onAppear:
                 state.isLoading = true
-                return loadFeedEffect(language: state.language, unit: state.unit)
+                return loadFeedEffect(shouldSyncCloud: false)
+
+            case .refresh:
+                state.isLoading = true
+                return loadFeedEffect(shouldSyncCloud: true)
 
             case let .feedLoaded(rooms, plants, offlineCount, loadedAt, thumbnails):
                 state.isLoading = false
@@ -141,34 +146,39 @@ public struct RoomsFeedFeature: Sendable {
             case .loadDemoCollectionTapped:
                 state.isLoading = true
                 let nowMs = Int64(now.timeIntervalSince1970 * 1000)
+                let language = state.language
+                let unit = state.unit
                 return .run { send in
-                    let user = MockBotanicalSeed.makeDefaultUser(nowMs: nowMs)
+                    let user = MockBotanicalSeed.makeDefaultUser(nowMs: nowMs, language: language, unit: unit)
                     try? await databaseClient.upsertUser(user)
-                    for room in MockBotanicalSeed.makeDefaultRooms(nowMs: nowMs) {
+                    for room in MockBotanicalSeed.makeDefaultRooms(nowMs: nowMs, language: language) {
                         try? await databaseClient.upsertRoom(room)
                     }
-                    for plant in MockBotanicalSeed.makeDefaultPlants(nowMs: nowMs) {
+                    for plant in MockBotanicalSeed.makeDefaultPlants(nowMs: nowMs, language: language, unit: unit) {
                         try? await databaseClient.upsertPlant(plant)
                     }
-                    for action in MockBotanicalSeed.makeDefaultCareActions(nowMs: nowMs) {
+                    for action in MockBotanicalSeed.makeDefaultCareActions(nowMs: nowMs, language: language, unit: unit) {
                         try? await databaseClient.upsertCareAction(action)
                     }
-                    for job in MockBotanicalSeed.makeDefaultProactiveJobs(nowMs: nowMs) {
+                    for job in MockBotanicalSeed.makeDefaultProactiveJobs(nowMs: nowMs, language: language) {
                         try? await databaseClient.upsertProactiveJob(job)
                     }
                     await send(.demoCollectionSeeded)
                 }
 
             case .demoCollectionSeeded:
-                return loadFeedEffect(language: state.language, unit: state.unit)
+                return loadFeedEffect(shouldSyncCloud: false)
 
             case let .waterPlantTapped(plant):
+                // Never 1-tap water a paused or recovering plant; open chat instead.
+                guard plant.canQuickWater, let amountMl = plant.careProfile?.waterVolumeMl else {
+                    return .send(.delegate(.openPlantChat(plant)))
+                }
                 guard !state.wateringPlantIds.contains(plant.id) else { return .none }
                 state.wateringPlantIds.insert(plant.id)
                 let currentNow = now
                 let nowMs = Int64(currentNow.timeIntervalSince1970 * 1000)
                 let idempotencyKey = "water-\(plant.id)-\(uuid().uuidString)"
-                let amountMl = plant.careProfile?.waterVolumeMl ?? 300
                 let strings = SaviaStrings(state.language)
                 let formatted = state.unit.formatVolume(ml: amountMl, language: state.language)
                 let summary = strings.wateredVolume(formatted)
@@ -186,6 +196,7 @@ public struct RoomsFeedFeature: Sendable {
                     do {
                         let response = try await apiClient.logCareAction(request)
                         try? await databaseClient.upsertCareAction(response.careAction)
+                        try? await databaseClient.completePendingWaterChecks(plant.id)
                         if let updated = response.updatedPlant {
                             try? await databaseClient.upsertPlant(updated)
                             await send(.waterPlantCompleted(plantId: plant.id, updatedPlant: updated, queuedOffline: false))
@@ -210,6 +221,7 @@ public struct RoomsFeedFeature: Sendable {
                         )
                         try? await databaseClient.upsertPlant(localUpdated)
                         try? await databaseClient.upsertCareAction(localAction)
+                        try? await databaseClient.completePendingWaterChecks(plant.id)
                         if let encoded = try? JSONEncoder().encode(request),
                            let json = String(data: encoded, encoding: .utf8) {
                             let item = OfflineQueueItem(
@@ -250,9 +262,17 @@ public struct RoomsFeedFeature: Sendable {
         }
     }
 
-    private func loadFeedEffect(language: AppLanguage, unit: MeasurementUnit) -> Effect<Action> {
+    private func loadFeedEffect(shouldSyncCloud: Bool) -> Effect<Action> {
         let loadedAt = now
         return .run { send in
+            if shouldSyncCloud {
+                let coordinator = SyncCoordinator(apiClient: apiClient, databaseClient: databaseClient)
+                _ = try? await coordinator.flushOfflineQueue()
+                let pendingAfterFlush = (try? await databaseClient.fetchPendingOfflineItems()) ?? []
+                if pendingAfterFlush.isEmpty, AppEnvironment.load().apiMode == .live {
+                    _ = try? await coordinator.pullDeltas(since: 0)
+                }
+            }
             let rooms = (try? await databaseClient.fetchActiveRooms()) ?? []
             let plants = (try? await databaseClient.fetchActivePlants(nil)) ?? []
             let offline = (try? await databaseClient.fetchPendingOfflineItems()) ?? []
@@ -276,13 +296,16 @@ public struct RoomsFeedFeature: Sendable {
     }
 
     private func makeWidgetSnapshot(state: State) -> SaviaWidgetSnapshot {
+        let strings = SaviaStrings(state.language)
         let items = state.duePlants.prefix(4).map { plant in
-            WidgetDuePlantItem(
+            let safeToWater = plant.canQuickWater
+            return WidgetDuePlantItem(
                 id: plant.id,
-                nickname: plant.nickname,
+                nickname: strings.localizedPlantName(plant.nickname),
                 roomName: state.roomName(for: plant.roomId),
-                waterVolumeMl: plant.careProfile?.waterVolumeMl,
-                healthStatus: plant.healthStatus
+                waterVolumeMl: safeToWater ? plant.careProfile?.waterVolumeMl : nil,
+                healthStatus: plant.healthStatus,
+                canQuickWater: safeToWater
             )
         }
         return SaviaWidgetSnapshot(
@@ -292,6 +315,11 @@ public struct RoomsFeedFeature: Sendable {
             totalPlantCount: state.plants.count,
             duePlants: Array(items)
         )
+    }
+
+    /// Returns `true` only when 1-tap watering is botanically safe (delegates to canonical `PlantRecord.canQuickWater`).
+    public static func isSafeToQuickWater(_ plant: PlantRecord) -> Bool {
+        plant.canQuickWater
     }
 
     private static func optimisticallyWatered(_ plant: PlantRecord, nowMs: Int64) -> PlantRecord {

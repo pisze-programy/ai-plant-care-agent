@@ -52,18 +52,23 @@ public struct RoomsFeedView: View {
                     .foregroundStyle(SaviaColors.inkPrimary)
             }
             Spacer()
-            HStack(spacing: 5) {
-                Image(systemName: "leaf.fill")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(SaviaColors.sagePrimary)
-                Text("Savia")
-                    .font(SaviaTypography.uiCaption)
-                    .foregroundStyle(SaviaColors.sagePrimary)
+            Button {
+                store.send(.delegate(.openChat))
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "leaf.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(SaviaColors.sagePrimary)
+                    Text("Savia")
+                        .font(SaviaTypography.uiCaption)
+                        .foregroundStyle(SaviaColors.sagePrimary)
+                }
+                .padding(.horizontal, 11)
+                .padding(.vertical, 6)
+                .background(SaviaColors.sageTint, in: Capsule())
             }
-            .padding(.horizontal, 11)
-            .padding(.vertical, 6)
-            .background(SaviaColors.sageTint, in: Capsule())
-            .accessibilityHidden(true)
+            .buttonStyle(.plain)
+            .accessibilityLabel(strings.openChatAccessibility)
         }
     }
 
@@ -146,9 +151,13 @@ public struct RoomsFeedView: View {
             SaviaWhiteCard(cornerRadius: SaviaRadius.xl, padding: SaviaSpacing.md) {
                 VStack(alignment: .leading, spacing: SaviaSpacing.md) {
                     HStack(spacing: SaviaSpacing.md) {
-                        BotanicalPortraitView(subject: .monstera)
-                            .frame(width: 48, height: 48)
-                            .clipShape(RoundedRectangle(cornerRadius: SaviaRadius.sm, style: .continuous))
+                        if let leadPlant = due.first {
+                            plantThumbnail(for: leadPlant, size: 48)
+                        } else {
+                            BotanicalPortraitView(subject: .monstera)
+                                .frame(width: 48, height: 48)
+                                .clipShape(RoundedRectangle(cornerRadius: SaviaRadius.sm, style: .continuous))
+                        }
                         VStack(alignment: .leading, spacing: 3) {
                             Text(strings.todayDueHeadline(due.count))
                                 .font(SaviaTypography.displayCardTitle)
@@ -182,8 +191,14 @@ public struct RoomsFeedView: View {
 
     private func todayPlantRow(plant: PlantRecord, strings: SaviaStrings) -> some View {
         let roomTitle = store.state.roomName(for: plant.roomId)
+        let safeToWater = plant.canQuickWater
+        let isUrgent = plant.healthStatus == .urgent
         let volumeHint: String = {
-            if plant.healthStatus == .watch || plant.healthStatus == .urgent {
+            if !safeToWater {
+                if plant.careProfile?.waterVolumeMl == nil || plant.careProfile?.activeRecoveryPlan != nil {
+                    let pausedShort = strings.text(en: "Watering paused", pl: "Podlewanie wstrzymane")
+                    return "\(roomTitle) · \(pausedShort)"
+                }
                 return "\(roomTitle) · \(strings.checkSoilLabel)"
             }
             if let ml = plant.careProfile?.waterVolumeMl {
@@ -200,13 +215,14 @@ public struct RoomsFeedView: View {
                 HStack(spacing: SaviaSpacing.md) {
                     plantThumbnail(for: plant, size: 42)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(plant.nickname)
+                        Text(strings.localizedPlantName(plant.nickname))
                             .font(SaviaTypography.uiButton)
                             .foregroundStyle(SaviaColors.inkPrimary)
                         Text(volumeHint)
                             .font(SaviaTypography.uiCaption)
                             .foregroundStyle(SaviaColors.inkSecondary)
                             .saviaTabularNumerals()
+                            .lineLimit(2)
                     }
                     Spacer(minLength: 0)
                 }
@@ -214,7 +230,7 @@ public struct RoomsFeedView: View {
             }
             .buttonStyle(.plain)
 
-            if plant.healthStatus == .watch || plant.healthStatus == .urgent {
+            if !safeToWater {
                 Button {
                     store.send(.delegate(.openPlantChat(plant)))
                 } label: {
@@ -224,10 +240,10 @@ public struct RoomsFeedView: View {
                         Image(systemName: "chevron.right")
                             .font(.system(size: 9, weight: .bold))
                     }
-                    .foregroundStyle(SaviaColors.terracottaPrimary)
+                    .foregroundStyle(isUrgent ? SaviaColors.terracottaPrimary : SaviaColors.ochrePrimary)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 7)
-                    .background(SaviaColors.terracottaTint, in: Capsule())
+                    .background(isUrgent ? SaviaColors.terracottaTint : SaviaColors.ochreTint, in: Capsule())
                 }
                 .buttonStyle(.plain)
             } else {
@@ -311,13 +327,14 @@ public struct RoomsFeedView: View {
             HStack(spacing: SaviaSpacing.md) {
                 plantThumbnail(for: plant, size: 48)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(plant.nickname)
+                    Text(strings.localizedPlantName(plant.nickname))
                         .font(SaviaTypography.displayCardTitle)
                         .foregroundStyle(SaviaColors.inkPrimary)
                     Text(plantSubtitle(plant: plant, strings: strings))
                         .font(SaviaTypography.uiCaption)
                         .foregroundStyle(SaviaColors.inkSecondary)
                         .saviaTabularNumerals()
+                        .lineLimit(2)
                 }
                 Spacer(minLength: 4)
                 plantStatusPill(plant: plant, strings: strings)
@@ -330,7 +347,9 @@ public struct RoomsFeedView: View {
 
     @ViewBuilder
     private func plantStatusPill(plant: PlantRecord, strings: SaviaStrings) -> some View {
-        if plant.healthStatus == .actionNeeded, let ml = plant.careProfile?.waterVolumeMl {
+        if plant.canQuickWater,
+           plant.healthStatus == .actionNeeded,
+           let ml = plant.careProfile?.waterVolumeMl {
             let formatted = store.unit.formatVolume(ml: ml, language: store.language)
             Text(strings.waterAboutVolume(formatted))
                 .font(SaviaTypography.uiPill)
@@ -341,17 +360,31 @@ public struct RoomsFeedView: View {
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
                 .background(SaviaColors.waterTint, in: Capsule())
+        } else if plant.careProfile?.waterVolumeMl == nil || plant.careProfile?.activeRecoveryPlan != nil {
+            HStack(spacing: SaviaSpacing.xs) {
+                Circle()
+                    .fill(SaviaColors.ochrePrimary)
+                    .frame(width: 6, height: 6)
+                Text(strings.checkSoilLabel)
+                    .font(SaviaTypography.uiPill)
+                    .foregroundStyle(SaviaColors.ochrePrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(SaviaColors.ochreTint, in: Capsule())
         } else {
             SaviaStatusBadge(status: plant.healthStatus, language: store.language)
         }
     }
 
     private func plantSubtitle(plant: PlantRecord, strings: SaviaStrings) -> String {
-        if plant.healthStatus == .watch {
-            return strings.soilFeltDampHint
+        if let recovery = plant.careProfile?.activeRecoveryPlan, !recovery.issue.isEmpty {
+            return strings.text(en: "Watering paused", pl: "Podlewanie wstrzymane")
         }
         guard let lastWateredMs = plant.lastWateredAt else {
-            return plant.speciesCommon ?? strings.homeTitle
+            return strings.addedTodayLabel
         }
         let nowMs = Int64(store.currentDate.timeIntervalSince1970 * 1000)
         let days = max(0, Int((nowMs - lastWateredMs) / 86_400_000))

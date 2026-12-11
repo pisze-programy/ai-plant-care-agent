@@ -222,7 +222,8 @@ extension MockAPIClient {
         var parts: [String] = []
         if language == .pl {
             let inRoom = MockBotanicalParser.polishInRoomPhrase(roomName)
-            parts.append("Gotowe! Zapisałam podlewanie dla \(wateredCount) roślin \(inRoom).")
+            let plantWord = wateredCount == 1 ? "rośliny" : "roślin"
+            parts.append("Gotowe! Zapisałam podlewanie dla \(wateredCount) \(plantWord) \(inRoom).")
             if !dampNames.isEmpty {
                 let joined = dampNames.joined(separator: ", ")
                 parts.append("Dla \(joined) zapisałam wilgotną ziemię i przesunęłam sprawdzanie o 3 dni.")
@@ -232,7 +233,8 @@ extension MockAPIClient {
                 parts.append("Pominęłam podlewanie dla \(joined), bo roślina jest w trakcie regeneracji.")
             }
         } else {
-            parts.append("All logged! I recorded watering for \(wateredCount) plants in your \(roomName).")
+            let plantWord = wateredCount == 1 ? "plant" : "plants"
+            parts.append("All logged! I recorded watering for \(wateredCount) \(plantWord) in your \(roomName).")
             if !dampNames.isEmpty {
                 let joined = dampNames.joined(separator: ", ")
                 parts.append("I logged damp soil for \(joined) and pushed the next check by 3 days.")
@@ -365,7 +367,7 @@ extension MockAPIClient {
             contentText: content,
             createdAt: nowMs
         )
-        return ChatTurnResponse(
+        let response = ChatTurnResponse(
             runId: runId,
             threadId: threadId,
             assistantMessage: message,
@@ -375,6 +377,8 @@ extension MockAPIClient {
             updatedPlants: updatedPlants,
             loggedActions: loggedActions
         )
+        completedTurnResponses[runId] = response
+        return response
     }
 
     func resolveNamedPlant(hint: String?, fallbackRequest: ChatTurnRequest) -> PlantRecord {
@@ -405,5 +409,26 @@ extension MockAPIClient {
             return language == .pl ? "Sypialnia" : "Bedroom"
         }
         return rooms[roomId]?.name ?? (language == .pl ? "Salon" : "Living Room")
+    }
+
+    func makeCompletedRun(runId: String) -> AIRunRecord {
+        let nowMs = currentEpochMs()
+        let threadId = completedTurnResponses[runId]?.threadId ?? "thread-\(MockBotanicalSeed.monsteraId)"
+        return AIRunRecord(
+            id: runId,
+            userId: user.id,
+            threadId: threadId,
+            idempotencyKey: runId,
+            state: .completed,
+            createdAt: nowMs,
+            completedAt: nowMs
+        )
+    }
+
+    func makeCompletedRunResult(runId: String) -> PolledRunResult {
+        PolledRunResult(
+            run: makeCompletedRun(runId: runId),
+            response: completedTurnResponses[runId]
+        )
     }
 }

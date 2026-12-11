@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { parseAdapterMode, type Env } from "../env";
 import type { PhotoQuality } from "./prompts";
 import type {
@@ -99,6 +100,7 @@ export class LLMGatewayError extends Error {
   public readonly retryable: boolean;
   public readonly provider: ConcreteAIProvider;
   public readonly code: string;
+  public readonly retryAfterMs?: number;
 
   constructor(options: {
     message: string;
@@ -106,18 +108,41 @@ export class LLMGatewayError extends Error {
     provider: ConcreteAIProvider;
     code: string;
     retryable?: boolean;
+    retryAfterMs?: number;
   }) {
     super(options.message);
     this.name = "LLMGatewayError";
     this.statusCode = options.statusCode;
     this.provider = options.provider;
     this.code = options.code;
+    this.retryAfterMs = options.retryAfterMs;
     this.retryable =
       options.retryable ??
       (options.statusCode === 429 ||
         options.statusCode === 408 ||
         options.statusCode >= 500);
   }
+}
+
+export function isInvalidImageError(err: unknown): boolean {
+  if (!(err instanceof LLMGatewayError)) {
+    return false;
+  }
+  if (err.statusCode === 413) {
+    return true;
+  }
+  return /(?:invalid[\s_-]?image|corrupt(?:ed)?[\s_-]?image|unsupported[\s_-]?image|unable to process input image|image_parse_error)/i.test(
+    `${err.code} ${err.message}`,
+  );
+}
+
+export function isContextLengthError(err: unknown): boolean {
+  if (!(err instanceof LLMGatewayError)) {
+    return false;
+  }
+  return /(?:context_length_exceeded|maximum context length|exceeds the maximum number of tokens|input token count.*exceeds)/i.test(
+    `${err.code} ${err.message}`,
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -145,8 +170,20 @@ export interface ToolCallResultMessage {
   isError?: boolean;
 }
 
+/**
+ * Iteration-grouped tool execution turn so gateways emit ONE assistant/model message
+ * containing all parallel tool calls followed by all matching tool responses.
+ */
+export interface ToolHistoryTurn {
+  iteration: number;
+  calls: ToolCallRequest[];
+  results: ToolCallResultMessage[];
+}
+
 export interface LlmGatewayRequest {
   runId: string;
+  /** Thread ID for provider prefix-cache affinity (`prompt_cache_key: "thread:" + threadId`) */
+  threadId?: string;
   provider: ConcreteAIProvider;
   modelTier: "tier1_fast" | "tier2_vision" | "tier3_expert";
   modelId: string;
@@ -176,7 +213,17 @@ export interface LlmGatewayRequest {
   onDemandImages: OnDemandImagePayload[];
   toolDeclarations: Record<string, unknown>[];
   toolHistory: ToolCallResultMessage[];
+  /** Preferred iteration-grouped tool history for faithful multi-call wire turns */
+  toolHistoryTurns?: ToolHistoryTurn[];
   iteration: number;
+  /** Wall-clock ms for volatile TURN_CONTEXT_JSON */
+  nowMs?: number;
+  /** Upfront tool-calling round budget for TURN_CONTEXT_JSON */
+  maxToolRounds?: number;
+  /** Remaining tool-calling rounds for TURN_CONTEXT_JSON */
+  remainingToolRounds?: number;
+  /** True on final synthesis iteration when tool declarations are omitted */
+  isFinalSynthesisRound?: boolean;
   /** Non-empty only during the single bounded schema-repair retry (docs/04 Section 8.3) */
   schemaRepairHint?: string;
   responseJsonSchema: Record<string, unknown>;
@@ -256,9 +303,57 @@ export interface LlmExpertConsultRequest {
   timeoutMs: number;
 }
 
+export const ExpertConsultPayloadSchema = z
+  .object({
+    evidence_basis: z.array(z.string().min(1).max(200)).min(1).max(6),
+    diagnosis: z.string().min(1).max(320),
+    pauseWatering: z.boolean(),
+    recommendedSteps: z.array(z.string().min(1).max(200)).min(1).max(5),
+    checkNeighbors: z.boolean(),
+    followUpPhotoInDays: z.number().int().min(1).max(30).nullable(),
+    followUpPhotoReason: z.string().max(180).nullable(),
+  })
+  .strict();
+
+export type ExpertConsultPayload = z.infer<typeof ExpertConsultPayloadSchema>;
+
+/**
+ * Normalize and strictly Zod-validate evidence-first expert specialist JSON output.
+ * Accepts canonical camelCase or snake_case aliases (`steps`, `follow_up_days`, etc.)
+ * while rejecting missing diagnosis/evidence/steps instead of silently fabricating defaults.
+ */
+export function parseExpertConsultPayload(raw: unknown): ExpertConsultPayload | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return null;
+  }
+  const rec = raw as Record<string, unknown>;
+  const rawEvidence = rec["evidence_basis"] ?? rec["evidenceBasis"] ?? rec["visual_evidence"];
+  const rawSteps = rec["recommendedSteps"] ?? rec["steps"] ?? rec["recommended_steps"];
+  const rawPause = rec["pauseWatering"] ?? rec["pause_watering"];
+  const rawNeighbors = rec["checkNeighbors"] ?? rec["check_neighbors"];
+  const rawFollowUpDays =
+    rec["followUpPhotoInDays"] ?? rec["follow_up_days"] ?? rec["follow_up_photo_in_days"];
+  const rawFollowUpReason =
+    rec["followUpPhotoReason"] ?? rec["follow_up_photo_reason"] ?? rec["follow_up_reason"];
+
+  const normalized = {
+    evidence_basis: rawEvidence,
+    diagnosis: rec["diagnosis"],
+    pauseWatering: typeof rawPause === "boolean" ? rawPause : false,
+    recommendedSteps: rawSteps,
+    checkNeighbors: typeof rawNeighbors === "boolean" ? rawNeighbors : false,
+    followUpPhotoInDays: rawFollowUpDays === undefined ? null : rawFollowUpDays,
+    followUpPhotoReason: rawFollowUpReason === undefined ? null : rawFollowUpReason,
+  };
+
+  const validated = ExpertConsultPayloadSchema.safeParse(normalized);
+  return validated.success ? validated.data : null;
+}
+
 export interface LlmExpertConsultResponse {
   provider: ConcreteAIProvider;
   modelId: string;
+  evidenceBasis: string[];
   diagnosis: string;
   pauseWatering: boolean;
   recommendedSteps: string[];
@@ -271,6 +366,7 @@ export interface LlmExpertConsultResponse {
 export interface LlmWebSearchRequest {
   query: string;
   language: ContextLanguage;
+  userUnits?: MeasurementUnit;
   timeoutMs: number;
 }
 

@@ -7,6 +7,7 @@ import {
 
 export {
   captionUploadedPhoto,
+  RESPONSE_JSON_SCHEMA,
   runAgentTurn,
   triageProactiveRoom,
   type OrchestratorExtras,
@@ -15,12 +16,17 @@ export {
 export {
   calculateEstimatedCostUsd,
   estimateTextTokens,
+  ExpertConsultPayloadSchema,
   GEMINI_MODELS,
+  isContextLengthError,
+  isInvalidImageError,
   LLMGatewayError,
   MODEL_PRICING_2026,
   OPENAI_MODELS,
+  parseExpertConsultPayload,
   resolveGatewayBundle,
   selectModelId,
+  type ExpertConsultPayload,
   type GatewayBundle,
   type LLMGateway,
   type LlmExpertConsultRequest,
@@ -39,6 +45,7 @@ export {
   type OnDemandImagePayload,
   type ToolCallRequest,
   type ToolCallResultMessage,
+  type ToolHistoryTurn,
 } from "./gateway";
 
 export { MockBotanicalLLMGateway } from "./mock-gateway";
@@ -51,12 +58,15 @@ export {
   type AttachedPhotoContext,
 } from "./context-assembler";
 export {
+  COMPACTION_DELTA_TOKEN_THRESHOLD,
   COMPACTION_MESSAGE_THRESHOLD,
   COMPACTION_TOKEN_THRESHOLD,
+  isDegenerateMemoryMerge,
   maybeCompactThread,
   rollbackCompaction,
   shouldTriggerCompaction,
   type CompactionResult,
+  type CompactionTriggerParams,
 } from "./compaction";
 export {
   buildAgentSystemPrompt,
@@ -66,6 +76,7 @@ export {
   buildPhotoRetakeGuidance,
   buildProactiveTriageSystemPrompt,
   buildSafeFallbackOutput,
+  buildSplitContextPrompt,
   calculateBotanicalCareGuidance,
   cmToInches,
   flOzToMl,
@@ -76,10 +87,13 @@ export {
   formatVolumeForUser,
   inchesToCm,
   mlToFluidOz,
+  STATIC_AGENT_SYSTEM_PROMPT,
   UNTRUSTED_DATA_END,
   UNTRUSTED_DATA_START,
   wrapUntrustedUserData,
   type PhotoQuality,
+  type PromptTurnContext,
+  type SplitPromptPayload,
 } from "./prompts";
 export {
   buildToolDeclarations,
@@ -87,14 +101,32 @@ export {
   canonicalizeArgs,
   createInitialToolRunCounters,
   executeCanonicalTool,
+  GEMINI_V1BETA_ALLOWED_SCHEMA_KEYS,
   hashToolCallSignature,
   isCanonicalToolName,
+  isReadOnlyTool,
+  READ_ONLY_TOOLS,
+  sanitizeJsonSchema,
+  sanitizeJsonSchemaForGemini,
   ToolSchemas,
+  zodSchemaToJsonSchema,
   type CanonicalToolName,
+  type SanitizeJsonSchemaOptions,
   type ToolExecutionContext,
   type ToolExecutionResult,
   type ToolRunCounters,
 } from "./tools";
+export {
+  DEFAULT_TOOL_HISTORY_MAX_CHARS,
+  keepCited,
+  MAX_RETRY_AFTER_CAP_MS,
+  normalizeCitationUrlKey,
+  parseRetryAfterMs,
+  redactBeforeTruncate,
+  sliceUtf16Safe,
+  stripRawUrlsFromSummary,
+  truncateWithPreview,
+} from "./utils";
 
 export const saviaAIService: SaviaAIService = {
   runAgentTurn: (input) => runAgentTurn(input),

@@ -384,7 +384,18 @@ export function createChatAndCareRoutes(
       throw err;
     }
 
-    // 5. Execute Botanical AI Harness turn
+    // 5. Execute Botanical AI Harness turn (wire Cloudflare ExecutionContext.waitUntil for async compaction)
+    let waitUntil: ((promise: Promise<unknown>) => void) | undefined;
+    try {
+      const execCtx = c.executionCtx;
+      if (execCtx && typeof execCtx.waitUntil === "function") {
+        waitUntil = (promise) => execCtx.waitUntil(promise);
+      }
+    } catch {
+      // Direct app.fetch(req, env) unit tests without an ExecutionContext fall back cleanly
+      waitUntil = undefined;
+    }
+
     try {
       const turnOutput = await aiService.runAgentTurn({
         env: c.env,
@@ -401,6 +412,7 @@ export function createChatAndCareRoutes(
         flags,
         degradedToTier1: breaker.degradedToTier1,
         nowMs,
+        waitUntil,
       });
 
       const finishedAtMs = Date.now();

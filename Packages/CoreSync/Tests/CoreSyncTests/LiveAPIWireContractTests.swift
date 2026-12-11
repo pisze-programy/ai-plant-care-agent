@@ -362,4 +362,70 @@ struct LiveAPIWireContractTests {
         let undone = try await client.undoTool("aud_55")
         #expect(undone.revertedActionId == "act_1")
     }
+
+    @Test("POST /v1/chat/turn decodes in-progress idempotent replay and GET /v1/runs/:id hydrates completed reply")
+    func inProgressReplayAndRunPollHydrationWireContract() async throws {
+        let transport = WireCaptureTransport(responses: [
+            (WireFixtures.chatTurnPendingReplay, 200),
+            (WireFixtures.chatTurnPendingQueued, 202),
+            (WireFixtures.runPollInProgress, 200),
+            (WireFixtures.runPollCompletedHydrated, 200),
+            (WireFixtures.chatTurnFailedReplay, 200)
+        ])
+        let client = try makeLiveClient(transport: transport)
+
+        // HTTP 200 executing_tools replay with response: null decodes cleanly as pending replay
+        let pending200 = try await client.sendChatTurn(
+            ChatTurnRequest(plantId: "plt_monstera", message: "Should I water?", idempotencyKey: "idem-replay-42")
+        )
+        #expect(pending200.runId == "run_replay_42")
+        #expect(pending200.threadId == "thr_1")
+        #expect(pending200.isPendingReplay == true)
+        #expect(pending200.pendingRunState == .executingTools)
+
+        // HTTP 202 queued replay with response: null also decodes cleanly
+        let pending202 = try await client.sendChatTurn(
+            ChatTurnRequest(plantId: "plt_monstera", message: "Should I water?", idempotencyKey: "idem-queued-43")
+        )
+        #expect(pending202.runId == "run_queued_43")
+        #expect(pending202.isPendingReplay == true)
+        #expect(pending202.pendingRunState == .queued)
+
+        // GET /v1/runs/:id while in-progress reports isInProgress and nil response
+        let inProgressPoll = try await client.pollRunResult("run_replay_42")
+        #expect(inProgressPoll.run.id == "run_replay_42")
+        #expect(inProgressPoll.run.state == .executingTools)
+        #expect(inProgressPoll.isInProgress == true)
+        #expect(inProgressPoll.response == nil)
+
+        // GET /v1/runs/:id once completed hydrates full ChatTurnResponse
+        let completedPoll = try await client.pollRunResult("run_replay_42")
+        #expect(completedPoll.run.id == "run_replay_42")
+        #expect(completedPoll.run.state == .completed)
+        #expect(completedPoll.run.completedAt == 1_765_483_205_000)
+        #expect(completedPoll.isInProgress == false)
+
+        let hydrated = try #require(completedPoll.response)
+        #expect(hydrated.isPendingReplay == false)
+        #expect(hydrated.runId == "run_replay_42")
+        #expect(hydrated.threadId == "thr_1")
+        #expect(hydrated.assistantMessage.id == "msg_hydrated_42")
+        #expect(hydrated.assistantMessage.contentText.contains("450 ml"))
+        #expect(hydrated.assistantMessage.createdAt == 1_765_483_205_000)
+        #expect(hydrated.quickChips.count == 2)
+        #expect(hydrated.actionCards.first?.sourceAttribution == "Care notes verified with RHS")
+        #expect(hydrated.quietChanges.first?.auditId == "aud_poll_9")
+
+        // Failed replay with response: null throws serverUnavailable instead of emitting a blank reply
+        await #expect(throws: SaviaError.serverUnavailable) {
+            _ = try await client.sendChatTurn(
+                ChatTurnRequest(plantId: "plt_monstera", message: "Retry", idempotencyKey: "idem-failed-44")
+            )
+        }
+
+        let captures = await transport.allCaptures()
+        #expect(captures[2].path == "/v1/runs/run_replay_42")
+        #expect(captures[2].method == "GET")
+        #expect(captures[3].path == "/v1/runs/run_replay_42")
+    }
 }

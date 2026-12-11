@@ -33,6 +33,8 @@ export interface AssembledContextResult {
   /** Number of historical image tokens saved by Zero-Image-Replay (~560 tokens/photo) */
   imageTokensSaved: number;
   uncompactedMessageCount: number;
+  /** Estimated delta tokens from uncompacted messages since `last_compacted_seq` */
+  uncompactedDeltaTokens: number;
   latestMessageSeq: number;
   threadRow: AIThreadRow | null;
   hasExplicitCareProfile: boolean;
@@ -182,7 +184,9 @@ export async function assembleContextPack(params: {
       .bind(threadId, user.id),
     db
       .prepare(
-        `SELECT COUNT(*) AS cnt, COALESCE(MAX(seq), 0) AS max_seq
+        `SELECT COUNT(*) AS cnt,
+                COALESCE(MAX(seq), 0) AS max_seq,
+                COALESCE(SUM(LENGTH(COALESCE(compact_summary, content_text))), 0) AS delta_chars
          FROM ai_messages
          WHERE thread_id = ? AND user_id = ? AND seq > ?`,
       )
@@ -258,10 +262,17 @@ export async function assembleContextPack(params: {
     Pick<AIMessageRow, "id" | "seq" | "role" | "created_at" | "content_text" | "compact_summary">
   >).reverse();
 
-  const countMeta = (uncompactedCountRes?.results?.[0] ?? { cnt: 0, max_seq: 0 }) as {
+  const countMeta = (uncompactedCountRes?.results?.[0] ?? {
+    cnt: 0,
+    max_seq: 0,
+    delta_chars: 0,
+  }) as {
     cnt: number;
     max_seq: number;
+    delta_chars?: number;
   };
+  const deltaChars = Number(countMeta.delta_chars ?? 0);
+  const uncompactedDeltaTokens = deltaChars > 0 ? Math.ceil(deltaChars / 4) : 0;
 
   const attachedPhotoDetails: AttachedPhotoContext[] = [];
   for (const res of attachedPhotoResList) {
@@ -368,6 +379,7 @@ export async function assembleContextPack(params: {
     estimatedTextTokens,
     imageTokensSaved,
     uncompactedMessageCount: countMeta.cnt ?? 0,
+    uncompactedDeltaTokens,
     latestMessageSeq: countMeta.max_seq ?? 0,
     threadRow,
     hasExplicitCareProfile,

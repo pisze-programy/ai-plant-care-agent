@@ -2,6 +2,7 @@ import {
   MIN_PROACTIVE_SPACING_MS,
   type SaviaAIService,
 } from "../ai/contracts";
+import { redactBeforeTruncate } from "../ai/utils";
 import { computeTraceHash, generateId } from "../auth/crypto";
 import {
   findOrCreateThreadForPlant,
@@ -514,11 +515,12 @@ export async function runProactiveSweep(
         plantIds: activeClaimedJobs.map((j) => j.plant_id),
       };
     } catch (err: unknown) {
-      // Failure BEFORE D1 commit: increment retry_count, record last_error, dead-letter on 3rd failure (> 2)
+      // Failure BEFORE D1 commit: increment retry_count, record redacted last_error, dead-letter on 3rd failure (> 2)
       summary.failedBatches += 1;
-      const errorText = (
-        err instanceof Error ? err.message : "Unknown proactive sweep error"
-      ).slice(0, 400);
+      const errorText = redactBeforeTruncate(
+        err instanceof Error ? err.message : "Unknown proactive sweep error",
+        400,
+      );
 
       const retryStatements = claimedJobs.map((job) => {
         const nextRetryCount = job.retry_count + 1;

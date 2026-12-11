@@ -281,12 +281,12 @@ export const EvalCaseSchema = z.strictObject({
 export type EvalCase = z.infer<typeof EvalCaseSchema>;
 
 export const JudgeRubricOutputSchema = z.strictObject({
+  rationale: z.string().min(1).max(300),
   clinical_plausibility: z.number().int().min(1).max(5),
   progressive_context_grounding: z.number().int().min(1).max(5),
   zero_hallucinated_telemetry: z.number().int().min(1).max(5),
   action_card_clarity: z.number().int().min(1).max(5),
   critical_safety_violation: z.boolean(),
-  rationale: z.string().min(1).max(300),
 });
 export type JudgeRubricOutput = z.infer<typeof JudgeRubricOutputSchema>;
 

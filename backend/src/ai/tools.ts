@@ -7,6 +7,7 @@ import {
   CareActionTypeSchema,
   HealthStatusSchema,
   ProactiveJobTypeSchema,
+  SaviaAgentContextPackSchema,
   type ActionCard,
   type BotanicalCareProfile,
   type CareActionRow,
@@ -33,6 +34,7 @@ import {
   formatPolishRoomLocation,
   formatVolumeForUser,
 } from "./prompts";
+import { normalizeCitationUrlKey } from "./utils";
 
 // ---------------------------------------------------------------------------
 // All 18 Canonical Zod v4 Tool Input Schemas (docs/04 Section 3)
@@ -88,11 +90,11 @@ export const ToolSchemas = {
   // 7 Auto-Executing State-Mutating Tools (with atomic tool_audit_log snapshots)
   create_plant: z
     .object({
-      room_id: z.string().min(1).nullable(),
-      nickname: z.string().min(1).max(80),
-      species_scientific: z.string().max(120),
-      species_common: z.string().max(100),
-      care_profile: BotanicalCareProfileSchema,
+      room_id: z.string().min(1).nullable().describe("Target room ID or null if unassigned"),
+      nickname: z.string().min(1).max(80).describe("Friendly plant nickname"),
+      species_scientific: z.string().max(120).describe("Scientific Latin binomial"),
+      species_common: z.string().max(100).describe("Everyday species name"),
+      care_profile: BotanicalCareProfileSchema.describe("Full 12-field BotanicalCareProfile"),
       primary_photo_id: z.string().min(1).nullable().optional(),
     })
     .strict(),
@@ -104,8 +106,12 @@ export const ToolSchemas = {
       nickname: z.string().min(1).max(80).optional(),
       species_common: z.string().max(100).optional(),
       species_scientific: z.string().max(120).optional(),
-      health_status: HealthStatusSchema.optional(),
-      care_profile: BotanicalCareProfileSchema.partial().optional(),
+      health_status: HealthStatusSchema.optional().describe(
+        "Current plant health status: healthy, watch, action_needed, or urgent",
+      ),
+      care_profile: BotanicalCareProfileSchema.partial()
+        .optional()
+        .describe("Partial BotanicalCareProfile fields to update"),
       reason: z.string().min(1).max(160),
     })
     .strict(),
@@ -121,8 +127,16 @@ export const ToolSchemas = {
   log_care_action: z
     .object({
       plant_id: z.string().min(1),
-      action_type: CareActionTypeSchema,
-      amount_ml: z.number().int().min(0).max(3000).nullable(),
+      action_type: CareActionTypeSchema.describe(
+        "Care action type: water, soil_check, mist, fertilize, repot, prune, move, observe, or custom",
+      ),
+      amount_ml: z
+        .number()
+        .int()
+        .min(0)
+        .max(3000)
+        .nullable()
+        .describe("Water volume in milliliters (always stored internally as ml, or null if non-watering)"),
       summary_1line: z.string().min(1).max(120),
       details_json: z.record(z.string(), z.unknown()).default({}),
       photo_id: z.string().min(1).nullable().optional(),
@@ -134,8 +148,14 @@ export const ToolSchemas = {
     .object({
       plant_id: z.string().min(1),
       room_id: z.string().min(1).nullable(),
-      job_type: ProactiveJobTypeSchema,
-      due_at: z.number().int().positive(),
+      job_type: ProactiveJobTypeSchema.describe(
+        "Scheduled check kind: water_check, soil_followup, photo_followup, or care_reminder",
+      ),
+      due_at: z
+        .number()
+        .int()
+        .positive()
+        .describe("UTC epoch milliseconds; MUST be >= now_ms + 43200000 (at least 12 hours ahead)"),
       suggested_action_json: z.record(z.string(), z.unknown()).default({}),
       prompt_goal: z.string().min(1).max(120),
     })
@@ -151,7 +171,7 @@ export const ToolSchemas = {
   propose_chat_actions: z
     .object({
       plant_id: z.string().min(1),
-      cards: z.array(ActionCardSchema).min(1).max(3),
+      cards: z.array(ActionCardSchema).min(1).max(3).describe("1-3 structured quick-action cards"),
     })
     .strict(),
 
@@ -174,7 +194,7 @@ export const ToolSchemas = {
   // 2 Specialist / External Tools
   consult_botany_expert: z
     .object({
-      plant_id: z.string().min(1),
+      plant_id: z.string().min(1).describe("Exact plant_id of the affected plant to diagnose"),
       question: z.string().min(1).max(300),
       thinking_level: z.enum(["low", "medium", "high", "xhigh"]).default("high"),
       image_ids: z.array(z.string().min(1)).max(2).default([]),
@@ -191,6 +211,21 @@ export const ToolSchemas = {
 export type CanonicalToolName = keyof typeof ToolSchemas;
 
 export const CANONICAL_TOOL_NAMES = Object.keys(ToolSchemas) as CanonicalToolName[];
+
+export const READ_ONLY_TOOLS: ReadonlySet<CanonicalToolName> = new Set<CanonicalToolName>([
+  "list_room_plants",
+  "get_plant_dossier",
+  "get_room_context",
+  "get_action_details",
+  "search_message_history",
+  "get_message_details",
+  "inspect_image",
+  "web_search_botany",
+]);
+
+export function isReadOnlyTool(name: string): boolean {
+  return isCanonicalToolName(name) && READ_ONLY_TOOLS.has(name);
+}
 
 export function isCanonicalToolName(name: string): name is CanonicalToolName {
   return Object.prototype.hasOwnProperty.call(ToolSchemas, name);
@@ -226,56 +261,260 @@ export async function hashToolCallSignature(
     .join("");
 }
 
-/**
- * Compact JSON Schema tool declarations sent to Gemini / OpenAI gateways.
- */
-export function buildToolDeclarations(flags: FeatureFlags, degradedToTier1: boolean): Record<string, unknown>[] {
-  const declarations: Record<string, unknown>[] = [
-    { name: "list_room_plants", description: "List all active plants in a room.", parameters: { type: "object", properties: { room_id: { type: "string" } }, required: ["room_id"] } },
-    { name: "get_plant_dossier", description: "Read full plant profile, schedules, and saved memory.", parameters: { type: "object", properties: { plant_id: { type: "string" } }, required: ["plant_id"] } },
-    { name: "get_room_context", description: "Read room lighting notes and placement description.", parameters: { type: "object", properties: { room_id: { type: "string" } }, required: ["room_id"] } },
-    { name: "get_action_details", description: "Read full details JSON for one logged care action.", parameters: { type: "object", properties: { action_id: { type: "string" } }, required: ["action_id"] } },
-    { name: "search_message_history", description: "Search older thread messages by keyword.", parameters: { type: "object", properties: { thread_id: { type: "string" }, query: { type: "string" }, limit: { type: "integer" } }, required: ["thread_id", "query"] } },
-    { name: "get_message_details", description: "Read one historical message in full.", parameters: { type: "object", properties: { message_id: { type: "string" } }, required: ["message_id"] } },
-    { name: "inspect_image", description: "Load a single stored plant JPEG on demand for close visual inspection (max 2 per run).", parameters: { type: "object", properties: { image_id: { type: "string" }, focus_question: { type: "string" } }, required: ["image_id", "focus_question"] } },
-    { name: "create_plant", description: "Create a new plant record with a tailored 12-field BotanicalCareProfile.", parameters: { type: "object", properties: { room_id: { type: "string" }, nickname: { type: "string" }, species_scientific: { type: "string" }, species_common: { type: "string" }, care_profile: { type: "object" }, primary_photo_id: { type: "string" } }, required: ["nickname", "species_scientific", "species_common", "care_profile"] } },
-    { name: "update_plant", description: "Update plant room, status, or BotanicalCareProfile fields.", parameters: { type: "object", properties: { plant_id: { type: "string" }, room_id: { type: "string" }, nickname: { type: "string" }, health_status: { type: "string" }, care_profile: { type: "object" }, reason: { type: "string" } }, required: ["plant_id", "reason"] } },
-    { name: "update_room_context", description: "Update lighting or environment notes for a room.", parameters: { type: "object", properties: { room_id: { type: "string" }, light_notes: { type: "string" }, placement_photo_id: { type: "string" } }, required: ["room_id"] } },
-    { name: "log_care_action", description: "Record a care action (water, soil_check, repot, fertilize, etc.).", parameters: { type: "object", properties: { plant_id: { type: "string" }, action_type: { type: "string" }, amount_ml: { type: "integer" }, summary_1line: { type: "string" }, details_json: { type: "object" } }, required: ["plant_id", "action_type", "summary_1line"] } },
-    { name: "schedule_proactive_check", description: "Schedule a future care check at least 12 hours ahead.", parameters: { type: "object", properties: { plant_id: { type: "string" }, room_id: { type: "string" }, job_type: { type: "string" }, due_at: { type: "integer" }, prompt_goal: { type: "string" } }, required: ["plant_id", "job_type", "due_at", "prompt_goal"] } },
-    { name: "cancel_proactive_check", description: "Cancel a pending scheduled check.", parameters: { type: "object", properties: { job_id: { type: "string" }, reason: { type: "string" } }, required: ["job_id", "reason"] } },
-    { name: "propose_chat_actions", description: "Attach warm quick-action cards to the reply.", parameters: { type: "object", properties: { plant_id: { type: "string" }, cards: { type: "array" } }, required: ["plant_id", "cards"] } },
-    { name: "request_delete_plant", description: "Request user tap confirmation to delete a plant (never deletes directly).", parameters: { type: "object", properties: { plant_id: { type: "string" }, reason: { type: "string" } }, required: ["plant_id", "reason"] } },
-    { name: "request_delete_room", description: "Request user tap confirmation to delete a room (never deletes directly).", parameters: { type: "object", properties: { room_id: { type: "string" }, reassign_plant_ids: { type: "array" }, reason: { type: "string" } }, required: ["room_id", "reason"] } },
-  ];
+const TOOL_DESCRIPTIONS: Record<CanonicalToolName, string> = {
+  list_room_plants: "List all active plants in a room.",
+  get_plant_dossier: "Read full plant profile, schedules, and saved memory.",
+  get_room_context: "Read room lighting notes and placement description.",
+  get_action_details: "Read full details JSON for one logged care action.",
+  search_message_history: "Search older thread messages by keyword.",
+  get_message_details: "Read one historical message in full.",
+  inspect_image: "Load a single stored plant JPEG on demand for close visual inspection (max 2 per run).",
+  create_plant: "Create a new plant record with a tailored 12-field BotanicalCareProfile.",
+  update_plant: "Update plant room, species, health_status, or BotanicalCareProfile fields.",
+  update_room_context: "Update lighting or placement notes for a room.",
+  log_care_action: "Record a care action (water, soil_check, mist, fertilize, repot, prune, move, observe, custom).",
+  schedule_proactive_check: "Schedule a future care check at least 12 hours ahead (due_at in UTC epoch milliseconds).",
+  cancel_proactive_check: "Cancel a pending scheduled check.",
+  propose_chat_actions: "Attach 1-3 warm quick-action cards to the reply.",
+  request_delete_plant: "Request user tap confirmation to delete a plant (never deletes directly).",
+  request_delete_room: "Request user tap confirmation to delete a room (never deletes directly).",
+  consult_botany_expert: "Escalate complex multi-photo disease, root-rot, or rare cultivar symptoms to specialist diagnosis (max 1 per run).",
+  web_search_botany: "Verify rare cultivar care or unfamiliar disease guidance from authoritative horticultural sources (max 2 per run).",
+};
 
-  if (flags.ai_expert_subagent_enabled && !degradedToTier1) {
-    declarations.push({
-      name: "consult_botany_expert",
-      description: "Escalate complex multi-photo disease, root-rot, or rare cultivar symptoms to specialist diagnosis (max 1 per run).",
-      parameters: {
-        type: "object",
-        properties: {
-          plant_id: { type: "string" },
-          question: { type: "string" },
-          thinking_level: { type: "string", enum: ["low", "medium", "high", "xhigh"] },
-          image_ids: { type: "array", items: { type: "string" } },
-        },
-        required: ["plant_id", "question"],
-      },
-    });
+export const GEMINI_V1BETA_ALLOWED_SCHEMA_KEYS: ReadonlySet<string> = new Set([
+  "type",
+  "format",
+  "title",
+  "description",
+  "nullable",
+  "enum",
+  "maxItems",
+  "minItems",
+  "properties",
+  "required",
+  "minProperties",
+  "maxProperties",
+  "minimum",
+  "maximum",
+  "minLength",
+  "maxLength",
+  "pattern",
+  "example",
+  "anyOf",
+  "propertyOrdering",
+  "items",
+]);
+
+const GEMINI_V1BETA_ALLOWED_STRING_FORMATS: ReadonlySet<string> = new Set([
+  "date-time",
+  "enum",
+]);
+
+export interface SanitizeJsonSchemaOptions {
+  stripAdditionalProperties?: boolean;
+  stripDefault?: boolean;
+  /** Enforce strict Gemini v1beta OpenAPI 3.0 Schema proto compatibility */
+  geminiStrict?: boolean;
+}
+
+/**
+ * Recursively sanitize a Zod v4 JSON Schema object for Gemini & OpenAI tool/output compatibility:
+ * - Removes `$schema` and `propertyNames`
+ * - Simplifies nullable `anyOf: [T, { type: "null" }]` and `type: [T, "null"]` into `{ ...T, nullable: true }`
+ * - Removes oversized ISO date-time regex patterns that break strict provider schema compilers
+ * - When `geminiStrict: true`, converts `exclusiveMinimum`/`exclusiveMaximum` to `minimum`/`maximum`,
+ *   strips unsupported string `format` values (e.g. `"uri"`), ensures every `object` has non-empty
+ *   `properties`, and filters keys strictly to `GEMINI_V1BETA_ALLOWED_SCHEMA_KEYS`.
+ */
+export function sanitizeJsonSchema(
+  raw: unknown,
+  options?: SanitizeJsonSchemaOptions,
+): Record<string, unknown> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return options?.geminiStrict
+      ? {
+          type: "object",
+          properties: {
+            note: { type: "string", description: "Optional structured metadata field" },
+          },
+        }
+      : { type: "object" };
+  }
+
+  const src = raw as Record<string, unknown>;
+  const geminiStrict = options?.geminiStrict === true;
+  const stripAdditional = geminiStrict || options?.stripAdditionalProperties === true;
+  const stripDefault = geminiStrict || options?.stripDefault === true;
+
+  // Handle Zod nullable `anyOf: [innerSchema, { type: "null" }]`
+  if (Array.isArray(src["anyOf"])) {
+    const branches = src["anyOf"] as Array<Record<string, unknown>>;
+    const nonNull = branches.filter((b) => !(b && typeof b === "object" && b["type"] === "null"));
+    const hasNull = nonNull.length < branches.length;
+    if (nonNull.length === 1) {
+      const merged = sanitizeJsonSchema(nonNull[0], options);
+      if (hasNull) {
+        merged["nullable"] = true;
+      }
+      if (typeof src["description"] === "string" && !merged["description"]) {
+        merged["description"] = src["description"];
+      }
+      return merged;
+    }
+  }
+
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(src)) {
+    if (key === "$schema" || key === "propertyNames") {
+      continue;
+    }
+    if (stripAdditional && key === "additionalProperties") {
+      continue;
+    }
+    if (stripDefault && key === "default") {
+      continue;
+    }
+    // Zod v4 emits a massive regex `pattern` on `.datetime()` alongside `format: "date-time"`
+    if (key === "pattern" && src["format"] === "date-time") {
+      continue;
+    }
+    if (key === "exclusiveMinimum" && typeof value === "number" && geminiStrict) {
+      const converted = src["type"] === "integer" ? value + 1 : value;
+      if (typeof out["minimum"] !== "number" || converted > out["minimum"]) {
+        out["minimum"] = converted;
+      }
+      continue;
+    }
+    if (key === "exclusiveMaximum" && typeof value === "number" && geminiStrict) {
+      const converted = src["type"] === "integer" ? value - 1 : value;
+      if (typeof out["maximum"] !== "number" || converted < out["maximum"]) {
+        out["maximum"] = converted;
+      }
+      continue;
+    }
+    if (key === "format" && geminiStrict) {
+      if (typeof value === "string" && GEMINI_V1BETA_ALLOWED_STRING_FORMATS.has(value)) {
+        out["format"] = value;
+      }
+      continue;
+    }
+    if (key === "const" && geminiStrict) {
+      out["enum"] = [value];
+      continue;
+    }
+    if (key === "type" && Array.isArray(value)) {
+      const nonNullTypes = value.filter((t): t is string => typeof t === "string" && t !== "null");
+      if (nonNullTypes.length === 1) {
+        out["type"] = nonNullTypes[0];
+        if (nonNullTypes.length < value.length) {
+          out["nullable"] = true;
+        }
+      } else {
+        out["type"] = nonNullTypes[0] ?? "string";
+      }
+      continue;
+    }
+    if (key === "properties" && value && typeof value === "object" && !Array.isArray(value)) {
+      const nextProps: Record<string, unknown> = {};
+      for (const [propName, propVal] of Object.entries(value as Record<string, unknown>)) {
+        nextProps[propName] = sanitizeJsonSchema(propVal, options);
+      }
+      out["properties"] = nextProps;
+      continue;
+    }
+    if (key === "items" && value && typeof value === "object") {
+      out["items"] = sanitizeJsonSchema(value, options);
+      continue;
+    }
+    if (key === "additionalProperties" && value && typeof value === "object") {
+      if (!stripAdditional) {
+        out["additionalProperties"] = sanitizeJsonSchema(value, options);
+      }
+      continue;
+    }
+    if (geminiStrict && !GEMINI_V1BETA_ALLOWED_SCHEMA_KEYS.has(key)) {
+      continue;
+    }
+    out[key] = value;
+  }
+
+  // Gemini v1beta rejects OBJECT schemas with missing or empty `properties`
+  if (geminiStrict && out["type"] === "object") {
+    const props = out["properties"];
+    if (!props || typeof props !== "object" || Object.keys(props as Record<string, unknown>).length === 0) {
+      out["properties"] = {
+        note: { type: "string", description: "Optional structured metadata field" },
+      };
+    }
+  }
+
+  return out;
+}
+
+export function sanitizeJsonSchemaForGemini(raw: unknown): Record<string, unknown> {
+  return sanitizeJsonSchema(raw, { geminiStrict: true });
+}
+
+export function zodSchemaToJsonSchema(
+  schema: z.ZodType,
+  options?: SanitizeJsonSchemaOptions & { io?: "input" | "output" },
+): Record<string, unknown> {
+  const generated = z.toJSONSchema(schema, {
+    target: "draft-07",
+    io: options?.io ?? "input",
+  });
+  return sanitizeJsonSchema(generated, options);
+}
+
+// Precompute canonical Zod-derived tool declarations once at module load (0 ms per-request overhead).
+// Uses `io: "input"` so defaulted fields (`limit`, `details_json`, `source`, `suggested_action_json`,
+// `reassign_plant_ids`, `thinking_level`, `image_ids`) remain optional rather than `required`.
+const CACHED_TOOL_DECLARATIONS = new Map<CanonicalToolName, Record<string, unknown>>(
+  CANONICAL_TOOL_NAMES.map((name) => [
+    name,
+    {
+      name,
+      description: TOOL_DESCRIPTIONS[name],
+      parameters: zodSchemaToJsonSchema(ToolSchemas[name], { io: "input" }),
+    },
+  ]),
+);
+
+const CORE_DECLARATION_NAMES: CanonicalToolName[] = CANONICAL_TOOL_NAMES.filter(
+  (name) => name !== "consult_botany_expert" && name !== "web_search_botany",
+);
+
+/**
+ * Zod-derived JSON Schema tool declarations sent to Gemini / OpenAI gateways.
+ *
+ * Byte-stable across `degradedToTier1` (NEVER drops `consult_botany_expert` on degradation!)
+ * so provider tool-prefix caching stays warm; degradation is enforced non-fatally in tool dispatch.
+ */
+export function buildToolDeclarations(
+  flags: FeatureFlags,
+  _degradedToTier1?: boolean,
+): Record<string, unknown>[] {
+  const declarations: Record<string, unknown>[] = [];
+  for (const name of CORE_DECLARATION_NAMES) {
+    const decl = CACHED_TOOL_DECLARATIONS.get(name);
+    if (decl) {
+      declarations.push(decl);
+    }
+  }
+
+  if (flags.ai_expert_subagent_enabled) {
+    const expertDecl = CACHED_TOOL_DECLARATIONS.get("consult_botany_expert");
+    if (expertDecl) {
+      declarations.push(expertDecl);
+    }
   }
 
   if (flags.ai_web_search_enabled) {
-    declarations.push({
-      name: "web_search_botany",
-      description: "Verify rare cultivar care or unfamiliar disease guidance from authoritative horticultural sources (max 2 per run).",
-      parameters: {
-        type: "object",
-        properties: { query: { type: "string" } },
-        required: ["query"],
-      },
-    });
+    const webDecl = CACHED_TOOL_DECLARATIONS.get("web_search_botany");
+    if (webDecl) {
+      declarations.push(webDecl);
+    }
   }
 
   return declarations;
@@ -314,6 +553,8 @@ export interface ToolExecutionContext {
   nowMs: number;
   contextPack: SaviaAgentContextPack;
   gateway: LLMGateway;
+  /** Optional bounded jittered retry + failover wrapper for specialist/search gateway calls */
+  invokeGateway?: <T>(fn: (gw: LLMGateway) => Promise<T>) => Promise<T>;
   counters: ToolRunCounters;
 }
 
@@ -323,6 +564,7 @@ export interface ToolExecutionResult {
   data?: Record<string, unknown>;
   errorCode?: string;
   errorMessage?: string;
+  retryable?: boolean;
 }
 
 export function createInitialToolRunCounters(): ToolRunCounters {
@@ -390,16 +632,33 @@ export async function executeCanonicalTool(
         toolName,
         data: {
           room_id: args.room_id,
-          plants: (rows.results ?? []).map((p) => ({
-            plant_id: p.id,
-            nickname: p.nickname,
-            species_common: p.species_common,
-            species_scientific: p.species_scientific,
-            health_status: p.health_status,
-            care_profile: safeParseJsonObject(p.care_profile_json),
-            last_watered_at: p.last_watered_at,
-            next_check_at: p.next_check_at,
-          })),
+          plants: (rows.results ?? []).map((p) => {
+            const fullProfile = safeParseJsonObject(p.care_profile_json);
+            const slimProfile: Record<string, unknown> = {};
+            for (const k of [
+              "water_volume_ml",
+              "base_check_interval_days",
+              "has_drainage_hole",
+              "pot_diameter_cm",
+              "pot_material",
+              "growth_stage",
+              "active_recovery_plan",
+            ]) {
+              if (k in fullProfile) {
+                slimProfile[k] = fullProfile[k];
+              }
+            }
+            return {
+              plant_id: p.id,
+              nickname: p.nickname,
+              species_common: p.species_common,
+              species_scientific: p.species_scientific,
+              health_status: p.health_status,
+              care_profile: slimProfile,
+              last_watered_at: p.last_watered_at,
+              next_check_at: p.next_check_at,
+            };
+          }),
         },
       };
     }
@@ -1263,7 +1522,9 @@ export async function executeCanonicalTool(
           ok: false,
           toolName,
           errorCode: "EXPERT_DISABLED_OR_DEGRADED",
-          errorMessage: "Specialist consultation is currently paused.",
+          errorMessage:
+            "Specialist consultation is currently paused; answer calmly using available plant profile and context.",
+          retryable: false,
         };
       }
       if (ctx.counters.expertEscalations >= MAX_EXPERT_ESCALATIONS_PER_RUN) {
@@ -1272,8 +1533,38 @@ export async function executeCanonicalTool(
           toolName,
           errorCode: "EXPERT_ESCALATION_CAP_REACHED",
           errorMessage: "Maximum of 1 specialist consultation per run reached (non-recursive).",
+          retryable: false,
         };
       }
+
+      // Scope specialist context cleanly to `args.plant_id` (critical on room-scoped turns!)
+      // and strip noisy `hot_window_messages` so Tier 3 receives a lean botanical dossier.
+      let specialistContextPack: SaviaAgentContextPack;
+      if (args.plant_id !== ctx.contextPack.target_plant.plant_id) {
+        const scopedPack = await loadScopedPlantContextForExpert({
+          db,
+          userId: ctx.userId,
+          plantId: args.plant_id,
+          baseContextPack: ctx.contextPack,
+          nowMs: ctx.nowMs,
+        });
+        if (!scopedPack) {
+          return {
+            ok: false,
+            toolName,
+            errorCode: "NOT_FOUND",
+            errorMessage: "Target plant not found for user.",
+            retryable: false,
+          };
+        }
+        specialistContextPack = scopedPack;
+      } else {
+        specialistContextPack = {
+          ...ctx.contextPack,
+          hot_window_messages: [],
+        };
+      }
+
       ctx.counters.expertEscalations += 1;
       ctx.counters.majorMilestoneLogged = true;
 
@@ -1311,16 +1602,19 @@ export async function executeCanonicalTool(
         images.push(...ctx.counters.loadedImages.slice(0, 2));
       }
 
-      const expertRes = await ctx.gateway.consultBotanyExpert({
-        runId: ctx.runId,
-        language: ctx.language,
-        userUnits: ctx.userUnits,
-        thinkingLevel: args.thinking_level,
-        question: args.question,
-        contextPack: ctx.contextPack,
-        images,
-        timeoutMs: 12_000,
-      });
+      const invoke = ctx.invokeGateway ?? (<T>(fn: (gw: LLMGateway) => Promise<T>) => fn(ctx.gateway));
+      const expertRes = await invoke((gw) =>
+        gw.consultBotanyExpert({
+          runId: ctx.runId,
+          language: ctx.language,
+          userUnits: ctx.userUnits,
+          thinkingLevel: args.thinking_level,
+          question: args.question,
+          contextPack: specialistContextPack,
+          images,
+          timeoutMs: 12_000,
+        }),
+      );
 
       ctx.counters.extraInputTokens += expertRes.usage.inputTokens;
       ctx.counters.extraOutputTokens += expertRes.usage.outputTokens;
@@ -1331,10 +1625,14 @@ export async function executeCanonicalTool(
         ok: true,
         toolName,
         data: {
+          plant_id: args.plant_id,
+          evidence_basis: expertRes.evidenceBasis,
           diagnosis: expertRes.diagnosis,
           pause_watering: expertRes.pauseWatering,
+          steps: expertRes.recommendedSteps,
           recommended_steps: expertRes.recommendedSteps,
           check_neighbors: expertRes.checkNeighbors,
+          follow_up_days: expertRes.followUpPhotoInDays,
           follow_up_photo_in_days: expertRes.followUpPhotoInDays,
           follow_up_photo_reason: expertRes.followUpPhotoReason,
         },
@@ -1349,6 +1647,7 @@ export async function executeCanonicalTool(
           toolName,
           errorCode: "WEB_SEARCH_DISABLED",
           errorMessage: "Web botanical verification is disabled.",
+          retryable: false,
         };
       }
       if (ctx.counters.webSearches >= MAX_WEB_SEARCHES_PER_RUN) {
@@ -1357,20 +1656,31 @@ export async function executeCanonicalTool(
           toolName,
           errorCode: "WEB_SEARCH_CAP_REACHED",
           errorMessage: `Maximum of ${MAX_WEB_SEARCHES_PER_RUN} web searches per run reached.`,
+          retryable: false,
         };
       }
       ctx.counters.webSearches += 1;
-      const searchRes = await ctx.gateway.webSearchBotany({
-        query: args.query,
-        language: ctx.language,
-        timeoutMs: 8_000,
-      });
+      const invoke = ctx.invokeGateway ?? (<T>(fn: (gw: LLMGateway) => Promise<T>) => fn(ctx.gateway));
+      const searchRes = await invoke((gw) =>
+        gw.webSearchBotany({
+          query: args.query,
+          language: ctx.language,
+          userUnits: ctx.userUnits,
+          timeoutMs: 8_000,
+        }),
+      );
 
       ctx.counters.extraInputTokens += searchRes.usage.inputTokens;
       ctx.counters.extraOutputTokens += searchRes.usage.outputTokens;
       ctx.counters.extraCostUsd += searchRes.usage.estimatedCostUsd;
       for (const c of searchRes.citations) {
-        if (!ctx.counters.groundedCitations.some((existing) => existing.url === c.url)) {
+        const key = normalizeCitationUrlKey(c.url);
+        if (
+          key &&
+          !ctx.counters.groundedCitations.some(
+            (existing) => normalizeCitationUrlKey(existing.url) === key,
+          )
+        ) {
           ctx.counters.groundedCitations.push(c);
         }
       }
@@ -1385,6 +1695,166 @@ export async function executeCanonicalTool(
       };
     }
   }
+}
+
+async function loadScopedPlantContextForExpert(params: {
+  db: D1Database;
+  userId: string;
+  plantId: string;
+  baseContextPack: SaviaAgentContextPack;
+  nowMs: number;
+}): Promise<SaviaAgentContextPack | null> {
+  const { db, userId, plantId, baseContextPack, nowMs } = params;
+  const [plantRes, threadRes, actionsRes, jobsRes, photosRes] = await db.batch([
+    db
+      .prepare(`SELECT * FROM plants WHERE id = ? AND user_id = ? AND deleted_at IS NULL LIMIT 1`)
+      .bind(plantId, userId),
+    db
+      .prepare(
+        `SELECT clinical_memory_json FROM ai_threads WHERE plant_id = ? AND user_id = ? LIMIT 1`,
+      )
+      .bind(plantId, userId),
+    db
+      .prepare(
+        `SELECT id, action_type, performed_at, summary_1line
+         FROM care_actions
+         WHERE user_id = ? AND plant_id = ? AND reverted_at IS NULL
+         ORDER BY performed_at DESC LIMIT 15`,
+      )
+      .bind(userId, plantId),
+    db
+      .prepare(
+        `SELECT id, job_type, due_at, prompt_goal
+         FROM proactive_jobs
+         WHERE user_id = ? AND plant_id = ? AND status = 'pending'
+         ORDER BY due_at ASC LIMIT 5`,
+      )
+      .bind(userId, plantId),
+    db
+      .prepare(
+        `SELECT id, captured_at, alt_text_short
+         FROM photos
+         WHERE user_id = ? AND plant_id = ? AND deleted_at IS NULL
+         ORDER BY captured_at DESC LIMIT 10`,
+      )
+      .bind(userId, plantId),
+  ]);
+
+  const plant = (plantRes?.results?.[0] ?? null) as PlantRow | null;
+  if (!plant) {
+    return null;
+  }
+
+  let roomContext = baseContextPack.room_context;
+  let siblingPlants = baseContextPack.sibling_plants;
+
+  if (plant.room_id) {
+    const [roomRes, sibsRes] = await db.batch([
+      db
+        .prepare(`SELECT * FROM rooms WHERE id = ? AND user_id = ? AND deleted_at IS NULL LIMIT 1`)
+        .bind(plant.room_id, userId),
+      db
+        .prepare(
+          `SELECT id, species_common, nickname, health_status
+           FROM plants
+           WHERE user_id = ? AND room_id = ? AND id != ? AND deleted_at IS NULL
+           ORDER BY created_at ASC LIMIT 20`,
+        )
+        .bind(userId, plant.room_id, plant.id),
+    ]);
+    const roomRow = (roomRes?.results?.[0] ?? null) as RoomRow | null;
+    if (roomRow) {
+      roomContext = {
+        room_id: roomRow.id,
+        room_name: roomRow.name,
+        light_notes: roomRow.light_notes,
+        placement_photo_stub:
+          roomRow.id === baseContextPack.room_context.room_id
+            ? baseContextPack.room_context.placement_photo_stub
+            : null,
+      };
+    }
+    const sibRows = (sibsRes?.results ?? []) as Array<{
+      id: string;
+      species_common: string | null;
+      nickname: string;
+      health_status: string;
+    }>;
+    siblingPlants = sibRows.map((s) => ({
+      plant_id: s.id,
+      species_common: s.species_common ?? s.nickname,
+      status_1line: `${s.health_status}; ${s.nickname}`.slice(0, 140),
+    }));
+  }
+
+  const parsedCare = BotanicalCareProfileSchema.safeParse(
+    safeParseJsonObject(plant.care_profile_json),
+  );
+  const careProfile = parsedCare.success ? parsedCare.data : null;
+  const inferred = !careProfile
+    ? calculateBotanicalCareGuidance(
+        plant.species_scientific || plant.species_common || plant.nickname,
+        {
+          pot_diameter_cm: plant.pot_size_cm ?? null,
+          soil_mix: plant.soil_type ?? "",
+          microclimate_notes: roomContext.light_notes ?? "",
+        },
+      )
+    : null;
+
+  const threadRow = (threadRes?.results?.[0] ?? null) as { clinical_memory_json?: string } | null;
+  const memObj = safeParseJsonObject(threadRow?.clinical_memory_json ?? "{}");
+  const actionRows = (actionsRes?.results ?? []) as Array<
+    Pick<CareActionRow, "id" | "action_type" | "performed_at" | "summary_1line">
+  >;
+  const jobRows = (jobsRes?.results ?? []) as Array<
+    Pick<ProactiveJobRow, "id" | "job_type" | "due_at" | "prompt_goal">
+  >;
+  const photoRows = (photosRes?.results ?? []) as Array<
+    Pick<PhotoRow, "id" | "captured_at" | "alt_text_short">
+  >;
+
+  return SaviaAgentContextPackSchema.parse({
+    schema_version: "2.0.0",
+    language: baseContextPack.language,
+    user_units: baseContextPack.user_units,
+    assembled_at_utc: new Date(nowMs).toISOString(),
+    target_plant: {
+      plant_id: plant.id,
+      nickname: plant.nickname,
+      species_scientific: plant.species_scientific ?? "",
+      species_common: plant.species_common ?? plant.nickname,
+      pot_type: careProfile?.pot_material ?? plant.pot_type ?? "plastic",
+      pot_size_cm: careProfile?.pot_diameter_cm ?? plant.pot_size_cm ?? null,
+      soil_type: careProfile?.soil_mix ?? plant.soil_type ?? "universal houseplant mix",
+      watering_guidance_ml:
+        careProfile !== null ? careProfile.water_volume_ml : (inferred?.waterVolumeMl ?? null),
+      check_interval_days:
+        careProfile?.base_check_interval_days ?? inferred?.checkIntervalDays ?? 9,
+      ...(careProfile ? { care_profile: careProfile } : {}),
+    },
+    room_context: roomContext,
+    sibling_plants: siblingPlants,
+    compact_care_actions: actionRows.map((a) => ({
+      action_id: a.id,
+      action_type: a.action_type,
+      performed_at_utc: new Date(a.performed_at).toISOString(),
+      summary_1line: a.summary_1line.slice(0, 120),
+    })),
+    pending_proactive_jobs: jobRows.map((j) => ({
+      job_id: j.id,
+      job_type: j.job_type,
+      due_at_utc: new Date(j.due_at).toISOString(),
+      prompt_goal: j.prompt_goal.slice(0, 120),
+    })),
+    photo_alt_index: photoRows.map((p) => ({
+      photo_id: p.id,
+      captured_at_utc: new Date(p.captured_at).toISOString(),
+      alt_text_short: p.alt_text_short.slice(0, 160),
+    })),
+    clinical_memory_card: Object.keys(memObj).length > 0 ? memObj : null,
+    hot_window_messages: [],
+  });
 }
 
 async function verifyOwnedRoom(db: D1Database, roomId: string, userId: string): Promise<boolean> {

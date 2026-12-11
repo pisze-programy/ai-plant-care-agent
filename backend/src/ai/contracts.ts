@@ -67,6 +67,8 @@ export interface AgentTurnInput {
   /** True when global daily USD spend is >= 80% of AI_DAILY_BUDGET_USD */
   degradedToTier1: boolean;
   nowMs: number;
+  /** Optional Cloudflare Worker ExecutionContext.waitUntil for non-blocking post-turn compaction */
+  waitUntil?: (promise: Promise<unknown>) => void;
 }
 
 export interface AgentTurnOutput {

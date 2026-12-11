@@ -252,16 +252,26 @@ public struct AppFeature: Sendable {
         if let previousScope = state.agentChat.conversationScope, !state.agentChat.items.isEmpty {
             state.agentChat.itemsByThreadId[previousScope.threadId] = state.agentChat.items
         }
+        let didSwitchScope = state.agentChat.conversationScope != nil && state.agentChat.conversationScope != scope
         state.selectedTab = .chat
         state.agentChat.isShowingBackButton = showBack
         state.agentChat.availableRooms = state.roomsFeed.rooms
         state.agentChat.availablePlants = state.roomsFeed.plants
         state.agentChat.conversationScope = scope
         state.agentChat.pendingRetry = nil
+        if didSwitchScope {
+            state.agentChat.inFlightRunID = nil
+        }
         if let cached = state.agentChat.itemsByThreadId[scope.threadId], !cached.isEmpty {
             state.agentChat.items = cached
         } else {
             state.agentChat.items = []
+        }
+        if didSwitchScope {
+            return .merge(
+                .cancel(id: AgentChatFeature.CancelID.chatTurn),
+                .send(.agentChat(.onAppear))
+            )
         }
         return .send(.agentChat(.onAppear))
     }

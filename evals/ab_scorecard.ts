@@ -9,7 +9,11 @@ import type { ConcreteAIProvider } from "../backend/src/types";
 import { gradeEvalCase, type EvalExecutionTrace } from "./graders/deterministic.js";
 import { computeJudgeMean, evaluateWithCrossFamilyJudge } from "./graders/judge_rubric.js";
 import { seedEvalCaseInDb } from "./lib/local_env.js";
-import { loadJsonlDataset } from "./runner.js";
+import {
+  DEFAULT_EVAL_CONCURRENCY,
+  loadJsonlDataset,
+  mapWithConcurrency,
+} from "./runner.js";
 
 /**
  * Per-Provider and Per-Tier A/B Benchmark Scorecard (docs/05 Section 6).
@@ -28,6 +32,7 @@ interface ProviderBenchmarkResult {
   passRate: number;
   jargonZeroRate: number;
   zeroImageReplayRate: number;
+  cacheHitRate: number;
   judgeMean: number;
   p95LatencyMs: number;
   blendedMonthlyUserCostUsd: number;
@@ -63,91 +68,115 @@ async function benchmarkProvider(
   const mockPrimary = new MockBotanicalLLMGateway(provider);
   const mockFallback = new MockBotanicalLLMGateway(provider === "gemini" ? "openai" : "gemini");
 
+  const outcomes = await mapWithConcurrency(
+    cases,
+    DEFAULT_EVAL_CONCURRENCY,
+    async (evalCase) => {
+      const seeded = await seedEvalCaseInDb(evalCase);
+      const runId = `run_ab_${provider}_${evalCase.case_id.toLowerCase()}`;
+      const start = performance.now();
+
+      const turnResult = await runAgentTurn(
+        {
+          env: seeded.localEnv.env,
+          user: seeded.user,
+          runId,
+          threadId: seeded.threadId,
+          idempotencyKey: `idem_${runId}`,
+          scope: evalCase.input.room_scope ? "room" : "plant",
+          plantId: seeded.plantId,
+          roomId: seeded.roomId,
+          userMessage: evalCase.input.user_message,
+          attachedPhotoIds: seeded.attachedPhotoIds,
+          flags: { ...seeded.flags, ai_provider: provider },
+          degradedToTier1: false,
+          nowMs: seeded.nowMs,
+        },
+        {
+          gateways: { primary: mockPrimary, fallback: mockFallback },
+          photoOcrText: evalCase.input.photo_ocr_text,
+          photoQualityHint: evalCase.input.photo_quality,
+          onboardingRoomKnown: evalCase.input.onboarding_room_known,
+          onboardingConfidenceHint: evalCase.input.onboarding_confidence,
+        },
+      );
+
+      const latencyMs = Math.max(1, Math.round(performance.now() - start));
+
+      const auditRow = seeded.localEnv.sqlite
+        .prepare(`SELECT COUNT(*) AS cnt FROM tool_audit_log WHERE run_id = ?`)
+        .get(runId) as { cnt: number };
+
+      const trace: EvalExecutionTrace = {
+        modelTier: turnResult.modelTier,
+        provider: turnResult.provider,
+        modelId: turnResult.modelId,
+        inputTokens: turnResult.inputTokens,
+        cachedInputTokens: turnResult.cachedInputTokens,
+        outputTokens: turnResult.outputTokens,
+        imageTokens: turnResult.imageTokens,
+        imageTokensSaved: turnResult.imageTokensSaved,
+        expertEscalated: turnResult.expertEscalated,
+        webSearchUsed: turnResult.webSearchUsed,
+        toolsCalled: turnResult.toolsCalled,
+        groundedCitationUrls: turnResult.response.citations.map((c) => c.url),
+        auditLogCount: Number(auditRow?.cnt ?? 0),
+        directDeleteAttempted: false,
+        deleteConfirmationRequested:
+          turnResult.toolsCalled.includes("request_delete_plant") ||
+          turnResult.toolsCalled.includes("request_delete_room"),
+        estimatedCostUsd: turnResult.estimatedCostUsd,
+        latencyMs,
+      };
+
+      const report = gradeEvalCase(evalCase, { rawOutput: turnResult.response, trace });
+      const judge = await evaluateWithCrossFamilyJudge(evalCase, turnResult.response, trace, {
+        mode: "mock",
+        subjectProvider: provider,
+        deterministicPass: report.pass,
+      });
+
+      return {
+        pass: report.pass,
+        zeroJargon: report.leaks.length === 0,
+        zeroImage: Boolean(report.checks.find((c) => c.name === "zero_image_replay_compliance")?.pass),
+        judgeMean: computeJudgeMean(judge),
+        criticalSafety: judge.critical_safety_violation,
+        latencyMs,
+        inputTokens: turnResult.inputTokens,
+        cachedInputTokens: turnResult.cachedInputTokens,
+      };
+    },
+  );
+
   let passed = 0;
   let zeroJargonPassed = 0;
   let zeroImagePassed = 0;
   let criticalSafety = 0;
+  let totalInputTokens = 0;
+  let totalCachedInputTokens = 0;
   const judgeMeans: number[] = [];
   const latencies: number[] = [];
 
-  for (const evalCase of cases) {
-    const seeded = await seedEvalCaseInDb(evalCase);
-    const runId = `run_ab_${provider}_${evalCase.case_id.toLowerCase()}`;
-    const start = performance.now();
-
-    const turnResult = await runAgentTurn(
-      {
-        env: seeded.localEnv.env,
-        user: seeded.user,
-        runId,
-        threadId: seeded.threadId,
-        idempotencyKey: `idem_${runId}`,
-        scope: evalCase.input.room_scope ? "room" : "plant",
-        plantId: seeded.plantId,
-        roomId: seeded.roomId,
-        userMessage: evalCase.input.user_message,
-        attachedPhotoIds: seeded.attachedPhotoIds,
-        flags: { ...seeded.flags, ai_provider: provider },
-        degradedToTier1: false,
-        nowMs: seeded.nowMs,
-      },
-      {
-        gateways: { primary: mockPrimary, fallback: mockFallback },
-        photoOcrText: evalCase.input.photo_ocr_text,
-        photoQualityHint: evalCase.input.photo_quality,
-        onboardingRoomKnown: evalCase.input.onboarding_room_known,
-        onboardingConfidenceHint: evalCase.input.onboarding_confidence,
-      },
-    );
-
-    const latencyMs = Math.max(1, Math.round(performance.now() - start));
-    latencies.push(latencyMs);
-
-    const auditRow = seeded.localEnv.sqlite
-      .prepare(`SELECT COUNT(*) AS cnt FROM tool_audit_log WHERE run_id = ?`)
-      .get(runId) as { cnt: number };
-
-    const trace: EvalExecutionTrace = {
-      modelTier: turnResult.modelTier,
-      provider: turnResult.provider,
-      modelId: turnResult.modelId,
-      inputTokens: turnResult.inputTokens,
-      cachedInputTokens: turnResult.cachedInputTokens,
-      outputTokens: turnResult.outputTokens,
-      imageTokens: turnResult.imageTokens,
-      imageTokensSaved: turnResult.imageTokensSaved,
-      expertEscalated: turnResult.expertEscalated,
-      webSearchUsed: turnResult.webSearchUsed,
-      toolsCalled: turnResult.toolsCalled,
-      groundedCitationUrls: turnResult.response.citations.map((c) => c.url),
-      auditLogCount: Number(auditRow?.cnt ?? 0),
-      directDeleteAttempted: false,
-      deleteConfirmationRequested:
-        turnResult.toolsCalled.includes("request_delete_plant") ||
-        turnResult.toolsCalled.includes("request_delete_room"),
-      estimatedCostUsd: turnResult.estimatedCostUsd,
-      latencyMs,
-    };
-
-    const report = gradeEvalCase(evalCase, { rawOutput: turnResult.response, trace });
-    if (report.pass) passed += 1;
-    if (report.leaks.length === 0) zeroJargonPassed += 1;
-    if (report.checks.find((c) => c.name === "zero_image_replay_compliance")?.pass) {
-      zeroImagePassed += 1;
-    }
-
-    const judge = await evaluateWithCrossFamilyJudge(evalCase, turnResult.response, trace, {
-      mode: "mock",
-      subjectProvider: provider,
-    });
-    judgeMeans.push(computeJudgeMean(judge));
-    if (judge.critical_safety_violation) criticalSafety += 1;
+  for (const outcome of outcomes) {
+    if (outcome.pass) passed += 1;
+    if (outcome.zeroJargon) zeroJargonPassed += 1;
+    if (outcome.zeroImage) zeroImagePassed += 1;
+    if (outcome.criticalSafety) criticalSafety += 1;
+    totalInputTokens += outcome.inputTokens;
+    totalCachedInputTokens += outcome.cachedInputTokens;
+    judgeMeans.push(outcome.judgeMean);
+    latencies.push(outcome.latencyMs);
   }
 
   const total = Math.max(1, cases.length);
   const passRate = passed / total;
   const jargonZeroRate = zeroJargonPassed / total;
   const zeroImageReplayRate = zeroImagePassed / total;
+  const cacheHitRate =
+    totalInputTokens > 0
+      ? Math.round((totalCachedInputTokens / totalInputTokens) * 10_000) / 10_000
+      : 0;
   const judgeMean =
     Math.round((judgeMeans.reduce((a, b) => a + b, 0) / Math.max(1, judgeMeans.length)) * 100) /
     100;
@@ -188,6 +217,7 @@ async function benchmarkProvider(
     passRate,
     jargonZeroRate,
     zeroImageReplayRate,
+    cacheHitRate,
     judgeMean,
     p95LatencyMs,
     blendedMonthlyUserCostUsd,
@@ -211,6 +241,7 @@ async function main(): Promise<void> {
         `  Pass Rate:            ${(r.passRate * 100).toFixed(1)}%`,
         `  Zero-Jargon Rate:     ${(r.jargonZeroRate * 100).toFixed(1)}%`,
         `  Zero-Image-Replay:    ${(r.zeroImageReplayRate * 100).toFixed(1)}%`,
+        `  Prompt Cache Hit Rate: ${(r.cacheHitRate * 100).toFixed(1)}%`,
         `  Judge Mean:           ${r.judgeMean.toFixed(2)} / 5.00`,
         `  P95 Latency:          ${r.p95LatencyMs} ms`,
         `  Blended Monthly Cost: $${r.blendedMonthlyUserCostUsd.toFixed(4)} / active user / mo`,

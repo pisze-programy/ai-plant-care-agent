@@ -68,6 +68,7 @@ public struct AgentChatFeature: Sendable {
     public enum Action: BindableAction, Equatable, Sendable {
         case binding(BindingAction<State>)
         case onAppear
+        case onDisappear
         case contextLoaded(
             rooms: [RoomRecord],
             plants: [PlantRecord],
@@ -126,7 +127,12 @@ public struct AgentChatFeature: Sendable {
         }
     }
 
+    enum CancelID: Hashable, Sendable {
+        case chatTurn
+    }
+
     @Dependency(\.apiClient) var apiClient
+    @Dependency(\.continuousClock) var clock
     @Dependency(\.undoReceiptClient) var undoReceiptClient
     @Dependency(\.databaseClient) var databaseClient
     @Dependency(\.mediaClient) var mediaClient

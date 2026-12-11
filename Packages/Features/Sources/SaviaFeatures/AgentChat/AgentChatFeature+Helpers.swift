@@ -37,6 +37,10 @@ extension AgentChatFeature {
                 )
             }
 
+        case .onDisappear:
+            state.inFlightRunID = nil
+            return .cancel(id: CancelID.chatTurn)
+
         case let .contextLoaded(rooms, plants, pendingOffline, loadedAt):
             return handleContextLoaded(
                 state: &state,
@@ -58,7 +62,11 @@ extension AgentChatFeature {
             )
 
         case .backTapped:
-            return .send(.delegate(.dismiss))
+            state.inFlightRunID = nil
+            return .merge(
+                .cancel(id: CancelID.chatTurn),
+                .send(.delegate(.dismiss))
+            )
 
         case .openJournalTapped:
             if let room = state.currentRoom {
@@ -109,13 +117,17 @@ extension AgentChatFeature {
         }
         guard state.conversationScope != newScope else { return .none }
         state.conversationScope = newScope
+        state.inFlightRunID = nil
         state.pendingRetry = nil
         if let cached = state.itemsByThreadId[newScope.threadId], !cached.isEmpty {
             state.items = cached
-            return .none
+            return .cancel(id: CancelID.chatTurn)
         }
         state.items = []
-        return loadPersistedThreadEffect(scope: newScope)
+        return .merge(
+            .cancel(id: CancelID.chatTurn),
+            loadPersistedThreadEffect(scope: newScope)
+        )
     }
 
     private func handlePersistedThreadLoaded(
@@ -540,78 +552,6 @@ extension AgentChatFeature {
         }
     }
 
-    func startChatTurn(
-        state: inout State,
-        message: String,
-        attachedPhotoIds: [String],
-        appendUserBubble: Bool
-    ) -> Effect<Action> {
-        guard state.inFlightRunID == nil else { return .none }
-        let runId = uuid()
-        state.inFlightRunID = runId
-        state.pendingRetry = nil
-        var userBubbleToPersist: ChatTimelineItem?
-        if appendUserBubble {
-            state.composerText = ""
-            let userBubble = ChatTimelineItem(
-                id: "user-\(runId.uuidString.lowercased())",
-                kind: .userMessage(text: message),
-                timestamp: now
-            )
-            appendItemAndCache(userBubble, state: &state)
-            userBubbleToPersist = userBubble
-        }
-
-        let scope = state.conversationScope
-        let userSeq = state.items.count
-        let request = ChatTurnRequest(
-            threadId: scope?.threadId,
-            plantId: scope?.plantId,
-            roomId: scope?.roomId,
-            message: message,
-            attachedPhotoIds: attachedPhotoIds,
-            language: state.language,
-            measurementUnit: state.unit,
-            idempotencyKey: runId.uuidString
-        )
-
-        let bubbleToPersist = userBubbleToPersist
-        return .run { send in
-            if let bubbleToPersist, let scope {
-                await persistTimelineItem(bubbleToPersist, seq: userSeq, scope: scope)
-            }
-            do {
-                let response = try await apiClient.sendChatTurn(request)
-                await send(
-                    .chatTurnResponse(
-                        runId: runId,
-                        sentMessage: message,
-                        attachedPhotoIds: attachedPhotoIds,
-                        .success(response)
-                    )
-                )
-            } catch let error as SaviaError {
-                await send(
-                    .chatTurnResponse(
-                        runId: runId,
-                        sentMessage: message,
-                        attachedPhotoIds: attachedPhotoIds,
-                        .failure(error)
-                    )
-                )
-            } catch {
-                await send(
-                    .chatTurnResponse(
-                        runId: runId,
-                        sentMessage: message,
-                        attachedPhotoIds: attachedPhotoIds,
-                        .failure(.serverUnavailable)
-                    )
-                )
-            }
-        }
-    }
-
     func handleQuickChipTap(state: inout State, chip: ActionChip) -> Effect<Action> {
         switch chip.kind {
         case .sendPhoto:
@@ -851,7 +791,7 @@ extension AgentChatFeature {
         return startChatTurn(state: &state, message: reply, attachedPhotoIds: [], appendUserBubble: true)
     }
 
-    private func appendItemAndCache(_ item: ChatTimelineItem, state: inout State) {
+    func appendItemAndCache(_ item: ChatTimelineItem, state: inout State) {
         state.items.append(item)
         if let threadId = state.conversationScope?.threadId {
             state.itemsByThreadId[threadId] = state.items

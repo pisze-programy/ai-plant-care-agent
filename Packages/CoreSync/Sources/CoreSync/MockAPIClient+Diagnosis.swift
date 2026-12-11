@@ -227,6 +227,18 @@ extension MockAPIClient {
             )
             : nil
 
+        let hasNoDrainage = plant.careProfile?.hasDrainageHole == false
+        let step2Title: String
+        if hasNoDrainage {
+            step2Title = language == .pl
+                ? "Sprawdź korzenie i przesadź roślinę do doniczki z otworami odpływowymi"
+                : "Check the roots and repot into a pot with drainage holes"
+        } else {
+            step2Title = language == .pl
+                ? "Wylej nadmiar wody z podstawki i osłonki"
+                : "Empty any standing water from the cachepot saucer"
+        }
+
         let card = ActionCard(
             id: "card-diagnosis-\(plant.id)",
             kind: .diagnosisPlan,
@@ -243,9 +255,7 @@ extension MockAPIClient {
                 ),
                 DiagnosisStep(
                     id: "step-2",
-                    title: language == .pl
-                        ? "Wylej nadmiar wody z podstawki i osłonki"
-                        : "Empty any standing water from the cachepot saucer"
+                    title: step2Title
                 ),
                 DiagnosisStep(
                     id: "step-3",

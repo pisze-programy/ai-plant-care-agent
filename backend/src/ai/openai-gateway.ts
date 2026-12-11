@@ -3,12 +3,14 @@ import {
   BotanicalCareProfileSchema,
   SaviaAgentTurnOutputSchema,
   VisualObservationsSchema,
+  type Citation,
 } from "../types";
 import {
   calculateEstimatedCostUsd,
   estimateTextTokens,
   LLMGatewayError,
   OPENAI_MODELS,
+  parseExpertConsultPayload,
   type LLMGateway,
   type LlmExpertConsultRequest,
   type LlmExpertConsultResponse,
@@ -23,6 +25,7 @@ import {
   type LlmWebSearchRequest,
   type LlmWebSearchResponse,
   type ToolCallRequest,
+  type ToolHistoryTurn,
 } from "./gateway";
 import {
   buildCompactionMergeSystemPrompt,
@@ -30,9 +33,15 @@ import {
   buildPhotoCaptionSystemPrompt,
   buildPhotoRetakeGuidance,
   buildProactiveTriageSystemPrompt,
-  formatContextPackForPrompt,
+  buildSplitContextPrompt,
   type PhotoQuality,
 } from "./prompts";
+import {
+  normalizeCitationUrlKey,
+  parseRetryAfterMs,
+  redactBeforeTruncate,
+  stripRawUrlsFromSummary,
+} from "./utils";
 
 interface OpenAIChatCompletionResponse {
   choices?: Array<{
@@ -56,6 +65,29 @@ interface OpenAIChatCompletionResponse {
   };
 }
 
+interface OpenAIResponsesApiResponse {
+  output_text?: string;
+  output?: Array<{
+    type?: string;
+    content?: Array<{
+      type?: string;
+      text?: string;
+      annotations?: Array<{
+        type?: string;
+        url?: string;
+        title?: string;
+      }>;
+    }>;
+  }>;
+  usage?: {
+    input_tokens?: number;
+    output_tokens?: number;
+    input_tokens_details?: {
+      cached_tokens?: number;
+    };
+  };
+}
+
 /**
  * Fallback Live Adapter (`LiveOpenAIGateway`) — Cloudflare Workers compatible (Web Fetch only).
  * Supports `gpt-5-nano` (Tier 1), `gpt-5-mini` (Tier 2 Vision), and `gpt-5` (Tier 3 Expert).
@@ -74,14 +106,15 @@ export class LiveOpenAIGateway implements LLMGateway {
     this.baseUrl = baseUrl.replace(/\/+$/, "");
   }
 
-  private async postChatCompletion(
+  private async postOpenAIJson<T>(
+    endpointPath: string,
     body: Record<string, unknown>,
     timeoutMs: number,
-  ): Promise<OpenAIChatCompletionResponse> {
+  ): Promise<T> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), Math.max(1000, timeoutMs));
     try {
-      const response = await fetch(`${this.baseUrl}/chat/completions`, {
+      const response = await fetch(`${this.baseUrl}${endpointPath}`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -93,24 +126,37 @@ export class LiveOpenAIGateway implements LLMGateway {
 
       if (!response.ok) {
         const errText = await response.text().catch(() => "");
+        const redactedErr = redactBeforeTruncate(errText, 200);
+        const retryAfterMs = parseRetryAfterMs(response.headers.get("retry-after"));
+        const isCtxLen = /(?:context_length_exceeded|maximum context length|exceeds the maximum number of tokens)/i.test(
+          redactedErr,
+        );
         throw new LLMGatewayError({
-          message: `OpenAI API error (${response.status}): ${errText.slice(0, 200)}`,
+          message: `OpenAI API error (${response.status}): ${redactedErr}`,
           statusCode: response.status,
           provider: "openai",
-          code: `OPENAI_HTTP_${response.status}`,
+          code: isCtxLen ? "CONTEXT_LENGTH_EXCEEDED" : `OPENAI_HTTP_${response.status}`,
+          retryable: isCtxLen
+            ? false
+            : response.status === 429 || response.status === 408 || response.status >= 500,
+          retryAfterMs,
         });
       }
 
-      return (await response.json()) as OpenAIChatCompletionResponse;
+      return (await response.json()) as T;
     } catch (error) {
       if (error instanceof LLMGatewayError) {
         throw error;
       }
       const isAbort = error instanceof Error && error.name === "AbortError";
+      const safeErrMsg = redactBeforeTruncate(
+        error instanceof Error ? error.message : String(error),
+        200,
+      );
       throw new LLMGatewayError({
         message: isAbort
           ? `OpenAI request timed out after ${timeoutMs}ms`
-          : `OpenAI fetch failed: ${error instanceof Error ? error.message : String(error)}`,
+          : `OpenAI fetch failed: ${safeErrMsg}`,
         statusCode: isAbort ? 408 : 503,
         provider: "openai",
         code: isAbort ? "OPENAI_TIMEOUT" : "OPENAI_NETWORK_ERROR",
@@ -121,18 +167,39 @@ export class LiveOpenAIGateway implements LLMGateway {
     }
   }
 
+  private async postChatCompletion(
+    body: Record<string, unknown>,
+    timeoutMs: number,
+  ): Promise<OpenAIChatCompletionResponse> {
+    return this.postOpenAIJson<OpenAIChatCompletionResponse>(
+      "/chat/completions",
+      body,
+      timeoutMs,
+    );
+  }
+
   public async generateTurnStep(request: LlmGatewayRequest): Promise<LlmGatewayResponse> {
     const modelId =
       request.modelId.startsWith("gpt-") ? request.modelId : OPENAI_MODELS[request.modelTier];
 
-    const userText = formatContextPackForPrompt(
+    const { stablePrefix, volatileTail } = buildSplitContextPrompt(
       request.contextPack,
       request.userMessage,
       request.photoOcrText,
       request.attachedPhotoNotes,
+      {
+        scope: request.roomScope ? "room" : "plant",
+        nowMs: request.nowMs,
+        maxToolRounds: request.maxToolRounds,
+        remainingToolRounds: request.remainingToolRounds,
+        isFinalSynthesisRound: request.isFinalSynthesisRound,
+      },
     );
 
-    const userContent: Array<Record<string, unknown>> = [{ type: "text", text: userText }];
+    const userContent: Array<Record<string, unknown>> = [
+      { type: "text", text: stablePrefix },
+      { type: "text", text: volatileTail },
+    ];
     for (const img of request.onDemandImages) {
       userContent.push({
         type: "image_url",
@@ -148,27 +215,28 @@ export class LiveOpenAIGateway implements LLMGateway {
       { role: "user", content: userContent },
     ];
 
-    for (const toolMsg of request.toolHistory) {
-      // OpenAI strictly requires an assistant tool_calls message immediately before each tool message
+    const turns = resolveOpenAIToolHistoryTurns(request);
+    for (const turn of turns) {
+      // Emit ONE assistant turn containing all parallel tool_calls followed by matching tool messages
       messages.push({
         role: "assistant",
         content: null,
-        tool_calls: [
-          {
-            id: toolMsg.callId,
-            type: "function",
-            function: {
-              name: toolMsg.name,
-              arguments: JSON.stringify(toolMsg.arguments),
-            },
+        tool_calls: turn.calls.map((c) => ({
+          id: c.callId,
+          type: "function",
+          function: {
+            name: c.name,
+            arguments: JSON.stringify(c.arguments),
           },
-        ],
+        })),
       });
-      messages.push({
-        role: "tool",
-        tool_call_id: toolMsg.callId,
-        content: toolMsg.resultJson,
-      });
+      for (const r of turn.results) {
+        messages.push({
+          role: "tool",
+          tool_call_id: r.callId,
+          content: r.resultJson,
+        });
+      }
     }
 
     if (request.schemaRepairHint) {
@@ -183,17 +251,20 @@ export class LiveOpenAIGateway implements LLMGateway {
       function: decl,
     }));
 
-    const payload = await this.postChatCompletion(
-      {
-        model: modelId,
-        temperature: 0.2,
-        max_completion_tokens: request.maxOutputTokens,
-        messages,
-        tools: tools.length > 0 ? tools : undefined,
-        response_format: { type: "json_object" },
-      },
-      request.timeoutMs,
-    );
+    const requestBody: Record<string, unknown> = {
+      model: modelId,
+      temperature: 0.2,
+      max_completion_tokens: request.maxOutputTokens,
+      messages,
+      tools: tools.length > 0 ? tools : undefined,
+      response_format: { type: "json_object" },
+    };
+
+    if (request.threadId && request.threadId.trim().length > 0) {
+      requestBody.prompt_cache_key = `thread:${request.threadId.trim()}`;
+    }
+
+    const payload = await this.postChatCompletion(requestBody, request.timeoutMs);
 
     const msg = payload.choices?.[0]?.message;
     const toolCalls: ToolCallRequest[] = (msg?.tool_calls ?? [])
@@ -216,7 +287,8 @@ export class LiveOpenAIGateway implements LLMGateway {
     const imageTokens = request.onDemandImages.length * 425;
     const providerReportedInput = payload.usage?.prompt_tokens !== undefined;
     const inputTokens =
-      payload.usage?.prompt_tokens ?? estimateTextTokens(request.systemPrompt + userText);
+      payload.usage?.prompt_tokens ??
+      estimateTextTokens(request.systemPrompt + stablePrefix + volatileTail);
     const cachedInputTokens = payload.usage?.prompt_tokens_details?.cached_tokens ?? 0;
     const outputTokens =
       payload.usage?.completion_tokens ?? estimateTextTokens(msg?.content ?? "{}");
@@ -418,6 +490,7 @@ export class LiveOpenAIGateway implements LLMGateway {
           question: request.question,
           context_pack: request.contextPack,
           required_output_keys: [
+            "evidence_basis",
             "diagnosis",
             "pauseWatering",
             "recommendedSteps",
@@ -456,6 +529,17 @@ export class LiveOpenAIGateway implements LLMGateway {
     );
 
     const parsed = parseObjectSafely(payload.choices?.[0]?.message?.content ?? "{}");
+    const validatedExpert = parseExpertConsultPayload(parsed);
+    if (!validatedExpert) {
+      throw new LLMGatewayError({
+        message: "OpenAI specialist response failed evidence-first schema validation.",
+        statusCode: 502,
+        provider: "openai",
+        code: "EXPERT_INVALID_SCHEMA",
+        retryable: true,
+      });
+    }
+
     const imageTokens = Math.min(2, request.images.length) * 595;
     const providerReportedInput = payload.usage?.prompt_tokens !== undefined;
     const inputTokens = payload.usage?.prompt_tokens ?? 2500;
@@ -464,16 +548,13 @@ export class LiveOpenAIGateway implements LLMGateway {
     return {
       provider: "openai",
       modelId,
-      diagnosis: typeof parsed.diagnosis === "string" ? parsed.diagnosis : "Needs closer care review",
-      pauseWatering: parsed.pauseWatering === true,
-      recommendedSteps: Array.isArray(parsed.recommendedSteps)
-        ? parsed.recommendedSteps.filter((s): s is string => typeof s === "string").slice(0, 5)
-        : [],
-      checkNeighbors: parsed.checkNeighbors === true,
-      followUpPhotoInDays:
-        typeof parsed.followUpPhotoInDays === "number" ? parsed.followUpPhotoInDays : null,
-      followUpPhotoReason:
-        typeof parsed.followUpPhotoReason === "string" ? parsed.followUpPhotoReason : null,
+      evidenceBasis: validatedExpert.evidence_basis,
+      diagnosis: validatedExpert.diagnosis,
+      pauseWatering: validatedExpert.pauseWatering,
+      recommendedSteps: validatedExpert.recommendedSteps,
+      checkNeighbors: validatedExpert.checkNeighbors,
+      followUpPhotoInDays: validatedExpert.followUpPhotoInDays,
+      followUpPhotoReason: validatedExpert.followUpPhotoReason,
       usage: {
         inputTokens,
         cachedInputTokens: 0,
@@ -492,36 +573,82 @@ export class LiveOpenAIGateway implements LLMGateway {
 
   public async webSearchBotany(request: LlmWebSearchRequest): Promise<LlmWebSearchResponse> {
     const modelId = OPENAI_MODELS.tier2_vision;
-    const payload = await this.postChatCompletion(
+    const unitsRule =
+      request.userUnits === "imperial"
+        ? "Use imperial units (`fl oz` and `in`, zero `ml`/`cm`)."
+        : "Use metric units (`ml` and `cm`, zero `oz`/`in`).";
+    const searchPrompt = [
+      `Search authoritative horticultural sources (such as RHS or university extensions) for: ${request.query}.`,
+      `Summarize concisely in ${request.language} with zero engineering jargon or raw IDs.`,
+      unitsRule,
+      "Recommend safe physical care steps first; NEVER recommend restricted agricultural pesticides, organophosphates, or bleach.",
+      "Do NOT include raw URLs or markdown links in the summary text.",
+    ].join(" ");
+
+    const payload = await this.postOpenAIJson<OpenAIResponsesApiResponse>(
+      "/responses",
       {
         model: modelId,
-        temperature: 0.1,
-        max_completion_tokens: 350,
-        messages: [
-          {
-            role: "user",
-            content: `Provide concise horticultural care guidance from standard RHS principles for: ${request.query}. Respond in ${request.language}.`,
-          },
-        ],
+        tools: [{ type: "web_search_preview" }],
+        input: searchPrompt,
+        max_output_tokens: 400,
       },
       request.timeoutMs,
     );
 
-    const summary = payload.choices?.[0]?.message?.content?.trim() ?? "";
-    const inputTokens = payload.usage?.prompt_tokens ?? 300;
-    const outputTokens = payload.usage?.completion_tokens ?? estimateTextTokens(summary);
+    const textChunks: string[] = [];
+    const seenKeys = new Set<string>();
+    const citations: Citation[] = [];
+
+    for (const item of payload.output ?? []) {
+      for (const contentPart of item.content ?? []) {
+        if (typeof contentPart.text === "string" && contentPart.text.trim().length > 0) {
+          textChunks.push(contentPart.text.trim());
+        }
+        for (const ann of contentPart.annotations ?? []) {
+          if (ann.type !== "url_citation" || typeof ann.url !== "string") {
+            continue;
+          }
+          const url = ann.url.trim();
+          const key = normalizeCitationUrlKey(url);
+          if (!key || seenKeys.has(key)) {
+            continue;
+          }
+          seenKeys.add(key);
+          citations.push({
+            title: (ann.title?.trim() || "Botanical Reference").slice(0, 100),
+            url,
+          });
+          if (citations.length >= 5) break;
+        }
+      }
+    }
+
+    const rawSummary =
+      (typeof payload.output_text === "string" && payload.output_text.trim().length > 0
+        ? payload.output_text.trim()
+        : textChunks.join(" ").trim()) || "";
+    const summary = stripRawUrlsFromSummary(rawSummary);
+    const inputTokens = payload.usage?.input_tokens ?? 300;
+    const cachedInputTokens = payload.usage?.input_tokens_details?.cached_tokens ?? 0;
+    const outputTokens = payload.usage?.output_tokens ?? estimateTextTokens(summary || "{}");
 
     return {
       provider: "openai",
       modelId,
       summary,
-      citations: [],
+      citations,
       usage: {
         inputTokens,
-        cachedInputTokens: 0,
+        cachedInputTokens,
         outputTokens,
         imageTokens: 0,
-        estimatedCostUsd: calculateEstimatedCostUsd({ modelId, inputTokens, outputTokens }),
+        estimatedCostUsd: calculateEstimatedCostUsd({
+          modelId,
+          inputTokens,
+          cachedInputTokens,
+          outputTokens,
+        }),
       },
     };
   }
@@ -567,6 +694,17 @@ export class LiveOpenAIGateway implements LLMGateway {
       },
     };
   }
+}
+
+function resolveOpenAIToolHistoryTurns(request: LlmGatewayRequest): ToolHistoryTurn[] {
+  if (request.toolHistoryTurns && request.toolHistoryTurns.length > 0) {
+    return request.toolHistoryTurns;
+  }
+  return request.toolHistory.map((item, idx) => ({
+    iteration: idx,
+    calls: [{ callId: item.callId, name: item.name, arguments: item.arguments }],
+    results: [item],
+  }));
 }
 
 function deriveOpenAICaptionPhotoQuality(

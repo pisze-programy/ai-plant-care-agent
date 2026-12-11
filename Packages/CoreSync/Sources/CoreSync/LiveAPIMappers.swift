@@ -66,37 +66,25 @@ enum LiveAPIMappers {
         userId: String,
         nowMs: Int64
     ) -> ChatTurnResponse {
-        let output = wire.response
-        let messageId = wire.assistantMessageId ?? "msg-\(wire.runId)"
-        let assistantMessage = AIMessageRecord(
-            id: messageId,
-            userId: userId,
-            threadId: wire.threadId,
-            seq: 0,
-            role: .assistant,
-            contentText: output?.assistantMessage ?? "",
-            compactSummary: output?.compactSummary,
-            createdAt: nowMs
-        )
-
-        let quickChips = mapQuickChips(from: output)
-        let actionCards = mapActionCards(from: output)
-        let quietChanges = (output?.toolReceipts ?? []).map { receipt in
-            QuietChangeReference(
-                auditId: receipt.auditId,
-                summaryText: receipt.summary1Line,
-                plantId: nil,
-                isUndone: false
+        guard let output = wire.response else {
+            let pendingState = wire.state.isInProgress ? wire.state : .executingTools
+            return ChatTurnResponse.pendingReplay(
+                runId: wire.runId,
+                threadId: wire.threadId,
+                runState: pendingState,
+                userId: userId,
+                nowMs: nowMs
             )
         }
-
-        return ChatTurnResponse(
-            runId: wire.runId,
-            threadId: wire.threadId,
-            assistantMessage: assistantMessage,
-            quickChips: quickChips,
-            actionCards: actionCards,
-            quietChanges: quietChanges
+        return mapTurnOutput(
+            output,
+            context: TurnOutputContext(
+                runId: wire.runId,
+                threadId: wire.threadId,
+                assistantMessageId: wire.assistantMessageId
+            ),
+            userId: userId,
+            createdAtMs: nowMs
         )
     }
 
@@ -180,6 +168,27 @@ enum LiveAPIMappers {
             createdAt: wire.createdAt,
             completedAt: wire.completedAt
         )
+    }
+
+    static func mapRunPollResult(
+        _ wire: WireRunPollResponse,
+        userId: String,
+        nowMs: Int64
+    ) -> PolledRunResult {
+        let run = mapRunPoll(wire, userId: userId)
+        let hydratedResponse = wire.response.map { output in
+            mapTurnOutput(
+                output,
+                context: TurnOutputContext(
+                    runId: wire.runId,
+                    threadId: wire.threadId,
+                    assistantMessageId: wire.assistantMessageId
+                ),
+                userId: userId,
+                createdAtMs: wire.completedAt ?? nowMs
+            )
+        }
+        return PolledRunResult(run: run, response: hydratedResponse)
     }
 
     static func mapCareActionLog(
@@ -398,6 +407,47 @@ extension LiveAPIMappers {
 }
 
 private extension LiveAPIMappers {
+    struct TurnOutputContext {
+        let runId: String
+        let threadId: String
+        let assistantMessageId: String?
+    }
+
+    static func mapTurnOutput(
+        _ output: WireAgentTurnOutput,
+        context: TurnOutputContext,
+        userId: String,
+        createdAtMs: Int64
+    ) -> ChatTurnResponse {
+        let messageId = context.assistantMessageId ?? "msg-\(context.runId)"
+        let assistantMessage = AIMessageRecord(
+            id: messageId,
+            userId: userId,
+            threadId: context.threadId,
+            seq: 0,
+            role: .assistant,
+            contentText: output.assistantMessage,
+            compactSummary: output.compactSummary,
+            createdAt: createdAtMs
+        )
+        let quietChanges = output.toolReceipts.map { receipt in
+            QuietChangeReference(
+                auditId: receipt.auditId,
+                summaryText: receipt.summary1Line,
+                plantId: nil,
+                isUndone: false
+            )
+        }
+        return ChatTurnResponse(
+            runId: context.runId,
+            threadId: context.threadId,
+            assistantMessage: assistantMessage,
+            quickChips: mapQuickChips(from: output),
+            actionCards: mapActionCards(from: output),
+            quietChanges: quietChanges
+        )
+    }
+
     static func mapQuickChips(from output: WireAgentTurnOutput?) -> [ActionChip] {
         guard let output else { return [] }
         var chips: [ActionChip] = output.clarificationChips.map { chip in

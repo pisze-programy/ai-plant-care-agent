@@ -2048,9 +2048,30 @@ export class MockBotanicalLLMGateway implements LLMGateway {
     const inputTokens = 2400;
     const outputTokens = 520;
 
+    const evidenceBasis: string[] = [
+      lang === "PL"
+        ? `Roślina: ${request.contextPack.target_plant.nickname} (${request.contextPack.target_plant.species_common || request.contextPack.target_plant.species_scientific || "roślina doniczkowa"})`
+        : `Plant profile: ${request.contextPack.target_plant.nickname} (${request.contextPack.target_plant.species_common || request.contextPack.target_plant.species_scientific || "houseplant"})`,
+      noDrainage
+        ? lang === "PL"
+          ? "Doniczka bez otworu odpływowego z podwyższonym ryzykiem zastoju wody przy korzeniach"
+          : "Sealed pot without a drainage hole increases root moisture retention"
+        : lang === "PL"
+          ? "Zestawiono profil pielęgnacji oraz historię podlewania"
+          : "Reviewed plant care profile and recent watering history",
+    ];
+    if (request.images.length > 0) {
+      evidenceBasis.push(
+        lang === "PL"
+          ? `Przeanalizowano ${request.images.length} załączone zdjęcia porównawcze`
+          : `Inspected ${request.images.length} comparison photo(s)`,
+      );
+    }
+
     return {
       provider: this.provider,
       modelId,
+      evidenceBasis,
       diagnosis: noDrainage
         ? lang === "PL"
           ? "Przelanie i stres korzeniowy w donicy bez otworu odpływowego"

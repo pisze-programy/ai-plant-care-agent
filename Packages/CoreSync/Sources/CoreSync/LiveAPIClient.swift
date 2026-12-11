@@ -114,6 +114,7 @@ public final class LiveAPIClient: Sendable {
             downloadPhoto: { [self] id, variant in try await downloadRaw(path: "/v1/photos/\(id)/\(variant.rawValue)") },
             sendChatTurn: { [self] in try await executeChatTurn($0) },
             pollRun: { [self] in try await performPollRun($0) },
+            pollRunResult: { [self] in try await performPollRunResult($0) },
             logCareAction: { [self] in try await performLogCareAction($0) },
             undoTool: { [self] in try await performUndoTool($0) },
             fetchRoomJournal: { [self] in try await performFetchRoomJournal($0) },
@@ -209,6 +210,9 @@ private extension LiveAPIClient {
                 unitOverride: request.measurementUnit
             )
             await inFlightGuard.release(scopeKey: scopeKey)
+            if wire.state == .failed && wire.response == nil {
+                throw SaviaError.serverUnavailable
+            }
             let userId = await currentUserId()
             return LiveAPIMappers.mapChatTurn(wire, userId: userId, nowMs: nowEpochMs())
         } catch {
@@ -233,9 +237,13 @@ private extension LiveAPIClient {
     }
 
     func performPollRun(_ runId: String) async throws -> AIRunRecord {
+        try await performPollRunResult(runId).run
+    }
+
+    func performPollRunResult(_ runId: String) async throws -> PolledRunResult {
         let wire: WireRunPollResponse = try await sendGet(path: "/v1/runs/\(runId)")
         let userId = await currentUserId()
-        return LiveAPIMappers.mapRunPoll(wire, userId: userId)
+        return LiveAPIMappers.mapRunPollResult(wire, userId: userId, nowMs: nowEpochMs())
     }
 
     func performLogCareAction(_ request: CareActionLogRequest) async throws -> CareActionLogResponse {

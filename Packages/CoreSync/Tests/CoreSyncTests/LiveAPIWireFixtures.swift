@@ -379,4 +379,92 @@ extension WireFixtures {
       ]
     }
     """
+
+    static let chatTurnPendingReplay = """
+    {
+      "run_id": "run_replay_42",
+      "thread_id": "thr_1",
+      "state": "executing_tools",
+      "replayed": true,
+      "degraded_to_tier1": false,
+      "response": null,
+      "assistant_message_id": null
+    }
+    """
+
+    static let chatTurnPendingQueued = """
+    {
+      "run_id": "run_queued_43",
+      "thread_id": "thr_1",
+      "state": "queued",
+      "replayed": true,
+      "response": null,
+      "assistant_message_id": null
+    }
+    """
+
+    static let chatTurnFailedReplay = """
+    {
+      "run_id": "run_failed_44",
+      "thread_id": "thr_1",
+      "state": "failed",
+      "replayed": true,
+      "response": null,
+      "assistant_message_id": null
+    }
+    """
+
+    static let runPollInProgress = """
+    {
+      "run_id": "run_replay_42",
+      "thread_id": "thr_1",
+      "state": "executing_tools",
+      "created_at": 1765483200000,
+      "completed_at": null,
+      "response": null,
+      "assistant_message_id": null
+    }
+    """
+
+    static let runPollCompletedHydrated = """
+    {
+      "run_id": "run_replay_42",
+      "thread_id": "thr_1",
+      "state": "completed",
+      "created_at": 1765483200000,
+      "completed_at": 1765483205000,
+      "assistant_message_id": "msg_hydrated_42",
+      "response": {
+        "mode": "act_and_reply",
+        "language": "EN",
+        "assistant_message": "Your Monstera is ready for 450 ml once the top feels dry.",
+        "compact_summary": "Suggested 450 ml for Monstera.",
+        "clarification_chips": [
+          { "chip_id": "c_poll_1", "label": "Still damp", "payload_text": "Soil is still damp" }
+        ],
+        "action_cards": [
+          {
+            "card_id": "card_poll_1",
+            "plant_id": "plt_monstera",
+            "title": "Water Monstera",
+            "subtitle": "Top 3 cm is dry",
+            "chips": [
+              { "label": "Watered 450 ml", "action_type": "water", "amount_ml": 450, "requires_photo": false }
+            ]
+          }
+        ],
+        "tool_receipts": [
+          {
+            "audit_id": "aud_poll_9",
+            "tool_name": "schedule_proactive_check",
+            "summary_1line": "Reminder set · Dec 20",
+            "undoable": true
+          }
+        ],
+        "citations": [
+          { "title": "RHS", "url": "https://www.rhs.org.uk" }
+        ]
+      }
+    }
+    """
 }

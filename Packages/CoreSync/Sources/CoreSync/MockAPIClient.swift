@@ -22,6 +22,7 @@ public actor MockAPIClient {
     var audits: [String: AuditEntry] = [:]
     var messageSequence: Int = 10
     var lastLoggedActionIdByPlant: [String: String] = [:]
+    var completedTurnResponses: [String: ChatTurnResponse] = [:]
 
     public init(
         nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000),
@@ -56,6 +57,7 @@ public actor MockAPIClient {
             downloadPhoto: { _, _ in Data() },
             sendChatTurn: { [self] request in await handleChatTurn(request) },
             pollRun: { [self] runId in await makeCompletedRun(runId: runId) },
+            pollRunResult: { [self] runId in await makeCompletedRunResult(runId: runId) },
             logCareAction: { [self] request in await handleCareLog(request) },
             undoTool: { [self] auditId in try await handleUndo(auditId: auditId) },
             fetchRoomJournal: { [self] roomId in try await buildRoomJournal(roomId: roomId) },
@@ -308,19 +310,6 @@ public actor MockAPIClient {
             plants: Array(plants.values),
             careActions: careActions.filter { $0.revertedAt == nil },
             proactiveJobs: proactiveJobs
-        )
-    }
-
-    func makeCompletedRun(runId: String) -> AIRunRecord {
-        let nowMs = currentEpochMs()
-        return AIRunRecord(
-            id: runId,
-            userId: user.id,
-            threadId: "thread-\(MockBotanicalSeed.monsteraId)",
-            idempotencyKey: runId,
-            state: .completed,
-            createdAt: nowMs,
-            completedAt: nowMs
         )
     }
 

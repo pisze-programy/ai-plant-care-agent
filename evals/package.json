@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "unit": "vitest run graders/deterministic.test.ts graders/live_harness_audit.test.ts graders/persona_fixes.test.ts",
+    "unit": "vitest run graders/deterministic.test.ts graders/live_harness_audit.test.ts graders/persona_fixes.test.ts graders/xai_upgrades.test.ts",
     "chaos": "vitest run chaos/durable_chaos.test.ts",
     "compaction": "vitest run compaction/compaction_replay.test.ts",
     "smoke": "tsx runner.ts --dataset smoke",

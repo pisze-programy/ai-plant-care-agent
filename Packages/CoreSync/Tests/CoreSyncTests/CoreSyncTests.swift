@@ -462,3 +462,88 @@ struct CoreSyncTests {
         #expect(!calReply.assistantMessage.contentText.lowercased().contains("brązow"))
     }
 }
+
+extension CoreSyncTests {
+    @Test("MockAPIClient tailors no-drainage Step 2 guidance and Polish singular room watering")
+    func mockAPIClientNoDrainageGuidanceAndPolishSingularInflection() async throws {
+        let nowMs: Int64 = 1_765_483_200_000
+        let noDrainageFicus = PlantRecord(
+            id: "plant-no-drainage-ficus",
+            userId: MockBotanicalSeed.userId,
+            roomId: MockBotanicalSeed.livingRoomId,
+            nickname: "Ceramic Ficus",
+            speciesCommon: "Fiddle Leaf Fig",
+            speciesScientific: "Ficus lyrata",
+            careProfile: BotanicalCareProfile(
+                canopySize: .medium,
+                potDiameterCm: 20,
+                potMaterial: .ceramicGlazed,
+                hasDrainageHole: false,
+                waterVolumeMl: 280,
+                baseCheckIntervalDays: 10
+            ),
+            createdAt: nowMs,
+            updatedAt: nowMs
+        )
+        let client = MockAPIClient(nowMs: nowMs, extraPlants: [noDrainageFicus]).asAPIClient()
+
+        let noDrainageEn = try await client.sendChatTurn(
+            ChatTurnRequest(
+                plantId: noDrainageFicus.id,
+                message: "Lower leaves have brown spots",
+                attachedPhotoIds: ["photo-1"],
+                language: .en
+            )
+        )
+        let enStep2 = try #require(noDrainageEn.actionCards.first?.steps.dropFirst().first?.title)
+        #expect(enStep2.lowercased().contains("drainage"))
+        #expect(enStep2.lowercased().contains("repot"))
+        #expect(!enStep2.lowercased().contains("saucer"))
+
+        let noDrainagePl = try await client.sendChatTurn(
+            ChatTurnRequest(
+                plantId: noDrainageFicus.id,
+                message: "Dolne liście mają brązowe plamy",
+                attachedPhotoIds: ["photo-1"],
+                language: .pl
+            )
+        )
+        let plStep2 = try #require(noDrainagePl.actionCards.first?.steps.dropFirst().first?.title)
+        #expect(plStep2.lowercased().contains("korzenie"))
+        #expect(plStep2.lowercased().contains("otworami odpływowymi"))
+        #expect(!plStep2.lowercased().contains("podstawki"))
+
+        // Polish singular room watering: 1 plant -> "dla 1 rośliny", not "dla 1 roślin"
+        let singularPl = try await client.sendChatTurn(
+            ChatTurnRequest(
+                roomId: MockBotanicalSeed.bedroomId,
+                message: "Podlałem wszystkie rośliny w Sypialni",
+                language: .pl
+            )
+        )
+        #expect(singularPl.assistantMessage.contentText.contains("dla 1 rośliny"))
+        #expect(!singularPl.assistantMessage.contentText.contains("dla 1 roślin "))
+
+        // Mixed room watering with 1 watered plant in Living Room also uses singular "dla 1 rośliny"
+        let mixedSingularPl = try await client.sendChatTurn(
+            ChatTurnRequest(
+                roomId: MockBotanicalSeed.livingRoomId,
+                message: "Podlałem Monsterę w Salonie, ale Fikus miał wilgotną ziemię",
+                language: .pl
+            )
+        )
+        #expect(mixedSingularPl.assistantMessage.contentText.contains("dla 1 rośliny"))
+        #expect(!mixedSingularPl.assistantMessage.contentText.contains("dla 1 roślin "))
+
+        // Plural room watering with 2+ plants retains "dla 2 roślin"
+        let pluralPl = try await client.sendChatTurn(
+            ChatTurnRequest(
+                roomId: MockBotanicalSeed.livingRoomId,
+                message: "Podlałem wszystkie rośliny w Salonie",
+                language: .pl
+            )
+        )
+        let pluralText = pluralPl.assistantMessage.contentText
+        #expect(pluralText.contains("dla 3 roślin") || pluralText.contains("dla 2 roślin"))
+    }
+}

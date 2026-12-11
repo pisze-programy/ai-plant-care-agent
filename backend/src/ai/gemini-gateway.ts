@@ -10,6 +10,7 @@ import {
   estimateTextTokens,
   GEMINI_MODELS,
   LLMGatewayError,
+  parseExpertConsultPayload,
   type LLMGateway,
   type LlmExpertConsultRequest,
   type LlmExpertConsultResponse,
@@ -24,6 +25,7 @@ import {
   type LlmWebSearchRequest,
   type LlmWebSearchResponse,
   type ToolCallRequest,
+  type ToolHistoryTurn,
 } from "./gateway";
 import {
   buildCompactionMergeSystemPrompt,
@@ -31,9 +33,16 @@ import {
   buildPhotoCaptionSystemPrompt,
   buildPhotoRetakeGuidance,
   buildProactiveTriageSystemPrompt,
-  formatContextPackForPrompt,
+  buildSplitContextPrompt,
   type PhotoQuality,
 } from "./prompts";
+import { sanitizeJsonSchemaForGemini } from "./tools";
+import {
+  normalizeCitationUrlKey,
+  parseRetryAfterMs,
+  redactBeforeTruncate,
+  stripRawUrlsFromSummary,
+} from "./utils";
 
 interface GeminiGenerateContentResponse {
   candidates?: Array<{
@@ -101,11 +110,20 @@ export class LiveGeminiGateway implements LLMGateway {
 
       if (!response.ok) {
         const errText = await response.text().catch(() => "");
+        const redactedErr = redactBeforeTruncate(errText, 200);
+        const retryAfterMs = parseRetryAfterMs(response.headers.get("retry-after"));
+        const isCtxLen = /(?:context_length_exceeded|maximum context length|exceeds the maximum number of tokens|input token count.*exceeds)/i.test(
+          redactedErr,
+        );
         throw new LLMGatewayError({
-          message: `Gemini API error (${response.status}): ${errText.slice(0, 200)}`,
+          message: `Gemini API error (${response.status}): ${redactedErr}`,
           statusCode: response.status,
           provider: "gemini",
-          code: `GEMINI_HTTP_${response.status}`,
+          code: isCtxLen ? "CONTEXT_LENGTH_EXCEEDED" : `GEMINI_HTTP_${response.status}`,
+          retryable: isCtxLen
+            ? false
+            : response.status === 429 || response.status === 408 || response.status >= 500,
+          retryAfterMs,
         });
       }
 
@@ -115,10 +133,14 @@ export class LiveGeminiGateway implements LLMGateway {
         throw error;
       }
       const isAbort = error instanceof Error && error.name === "AbortError";
+      const safeErrMsg = redactBeforeTruncate(
+        error instanceof Error ? error.message : String(error),
+        200,
+      );
       throw new LLMGatewayError({
         message: isAbort
           ? `Gemini request timed out after ${timeoutMs}ms`
-          : `Gemini fetch failed: ${error instanceof Error ? error.message : String(error)}`,
+          : `Gemini fetch failed: ${safeErrMsg}`,
         statusCode: isAbort ? 408 : 503,
         provider: "gemini",
         code: isAbort ? "GEMINI_TIMEOUT" : "GEMINI_NETWORK_ERROR",
@@ -131,14 +153,15 @@ export class LiveGeminiGateway implements LLMGateway {
 
   private extractCitations(data: GeminiGenerateContentResponse): Citation[] {
     const chunks = data.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
-    const seen = new Set<string>();
+    const seenKeys = new Set<string>();
     const citations: Citation[] = [];
     for (const chunk of chunks) {
       const uri = chunk.web?.uri?.trim();
-      if (!uri || !uri.startsWith("https://") || seen.has(uri)) {
+      const key = uri ? normalizeCitationUrlKey(uri) : null;
+      if (!uri || !key || seenKeys.has(key)) {
         continue;
       }
-      seen.add(uri);
+      seenKeys.add(key);
       citations.push({
         title: (chunk.web?.title?.trim() || "Botanical Reference").slice(0, 100),
         url: uri,
@@ -150,14 +173,24 @@ export class LiveGeminiGateway implements LLMGateway {
 
   public async generateTurnStep(request: LlmGatewayRequest): Promise<LlmGatewayResponse> {
     const modelId = request.modelId || GEMINI_MODELS[request.modelTier];
-    const userText = formatContextPackForPrompt(
+    const { stablePrefix, volatileTail } = buildSplitContextPrompt(
       request.contextPack,
       request.userMessage,
       request.photoOcrText,
       request.attachedPhotoNotes,
+      {
+        scope: request.roomScope ? "room" : "plant",
+        nowMs: request.nowMs,
+        maxToolRounds: request.maxToolRounds,
+        remainingToolRounds: request.remainingToolRounds,
+        isFinalSynthesisRound: request.isFinalSynthesisRound,
+      },
     );
 
-    const parts: Array<Record<string, unknown>> = [{ text: userText }];
+    const parts: Array<Record<string, unknown>> = [
+      { text: stablePrefix },
+      { text: volatileTail },
+    ];
     for (const img of request.onDemandImages) {
       parts.push({
         inlineData: {
@@ -168,29 +201,26 @@ export class LiveGeminiGateway implements LLMGateway {
     }
 
     const contents: Array<Record<string, unknown>> = [{ role: "user", parts }];
-    for (const toolMsg of request.toolHistory) {
-      // Gemini requires alternating model(functionCall) -> function(functionResponse) turns
+    const turns = resolveToolHistoryTurns(request);
+    for (const turn of turns) {
+      // Emit ONE model turn containing all parallel functionCalls followed by ONE function turn with matching responses
       contents.push({
         role: "model",
-        parts: [
-          {
-            functionCall: {
-              name: toolMsg.name,
-              args: toolMsg.arguments,
-            },
+        parts: turn.calls.map((c) => ({
+          functionCall: {
+            name: c.name,
+            args: c.arguments,
           },
-        ],
+        })),
       });
       contents.push({
         role: "function",
-        parts: [
-          {
-            functionResponse: {
-              name: toolMsg.name,
-              response: { result: toolMsg.resultJson },
-            },
+        parts: turn.results.map((r) => ({
+          functionResponse: {
+            name: r.name,
+            response: { result: r.resultJson },
           },
-        ],
+        })),
       });
     }
 
@@ -202,9 +232,15 @@ export class LiveGeminiGateway implements LLMGateway {
     }
 
     // Keep Google Search Grounding isolated to `webSearchBotany` (Gemini rejects mixing google_search + functionDeclarations)
+    const geminiFunctionDeclarations = request.toolDeclarations.map((decl) => ({
+      ...decl,
+      parameters: decl["parameters"]
+        ? sanitizeJsonSchemaForGemini(decl["parameters"])
+        : undefined,
+    }));
     const tools: Array<Record<string, unknown>> =
-      request.toolDeclarations.length > 0
-        ? [{ functionDeclarations: request.toolDeclarations }]
+      geminiFunctionDeclarations.length > 0
+        ? [{ functionDeclarations: geminiFunctionDeclarations }]
         : [];
 
     const generationConfig: Record<string, unknown> = {
@@ -212,6 +248,10 @@ export class LiveGeminiGateway implements LLMGateway {
       maxOutputTokens: request.maxOutputTokens,
       responseMimeType: "application/json",
     };
+
+    if (tools.length === 0 && Boolean(request.responseJsonSchema["properties"])) {
+      generationConfig.responseSchema = sanitizeJsonSchemaForGemini(request.responseJsonSchema);
+    }
 
     if (request.thinkingLevel && modelId === GEMINI_MODELS.tier3_expert) {
       generationConfig.thinkingConfig = {
@@ -259,7 +299,8 @@ export class LiveGeminiGateway implements LLMGateway {
     const imageTokens = request.onDemandImages.length * 560;
     const providerReportedInput = payload.usageMetadata?.promptTokenCount !== undefined;
     const inputTokens =
-      payload.usageMetadata?.promptTokenCount ?? estimateTextTokens(request.systemPrompt + userText);
+      payload.usageMetadata?.promptTokenCount ??
+      estimateTextTokens(request.systemPrompt + stablePrefix + volatileTail);
     const cachedInputTokens = payload.usageMetadata?.cachedContentTokenCount ?? 0;
     const outputTokens =
       payload.usageMetadata?.candidatesTokenCount ?? estimateTextTokens(textContent || "{}");
@@ -463,6 +504,7 @@ export class LiveGeminiGateway implements LLMGateway {
           question: request.question,
           context_pack: request.contextPack,
           required_output_keys: [
+            "evidence_basis",
             "diagnosis",
             "pauseWatering",
             "recommendedSteps",
@@ -495,7 +537,18 @@ export class LiveGeminiGateway implements LLMGateway {
     );
 
     const rawText = payload.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "{}";
-    const parsed = parseJsonSafely(rawText) as Record<string, unknown> | null;
+    const parsed = parseJsonSafely(rawText);
+    const validatedExpert = parseExpertConsultPayload(parsed);
+    if (!validatedExpert) {
+      throw new LLMGatewayError({
+        message: "Gemini specialist response failed evidence-first schema validation.",
+        statusCode: 502,
+        provider: "gemini",
+        code: "EXPERT_INVALID_SCHEMA",
+        retryable: true,
+      });
+    }
+
     const imageTokens = Math.min(2, request.images.length) * 1120;
     const providerReportedInput = payload.usageMetadata?.promptTokenCount !== undefined;
     const inputTokens = payload.usageMetadata?.promptTokenCount ?? 2600;
@@ -504,16 +557,13 @@ export class LiveGeminiGateway implements LLMGateway {
     return {
       provider: "gemini",
       modelId,
-      diagnosis: typeof parsed?.diagnosis === "string" ? parsed.diagnosis : "Needs closer care review",
-      pauseWatering: parsed?.pauseWatering === true,
-      recommendedSteps: Array.isArray(parsed?.recommendedSteps)
-        ? parsed.recommendedSteps.filter((s): s is string => typeof s === "string").slice(0, 5)
-        : [],
-      checkNeighbors: parsed?.checkNeighbors === true,
-      followUpPhotoInDays:
-        typeof parsed?.followUpPhotoInDays === "number" ? parsed.followUpPhotoInDays : null,
-      followUpPhotoReason:
-        typeof parsed?.followUpPhotoReason === "string" ? parsed.followUpPhotoReason : null,
+      evidenceBasis: validatedExpert.evidence_basis,
+      diagnosis: validatedExpert.diagnosis,
+      pauseWatering: validatedExpert.pauseWatering,
+      recommendedSteps: validatedExpert.recommendedSteps,
+      checkNeighbors: validatedExpert.checkNeighbors,
+      followUpPhotoInDays: validatedExpert.followUpPhotoInDays,
+      followUpPhotoReason: validatedExpert.followUpPhotoReason,
       usage: {
         inputTokens,
         cachedInputTokens: 0,
@@ -532,6 +582,10 @@ export class LiveGeminiGateway implements LLMGateway {
 
   public async webSearchBotany(request: LlmWebSearchRequest): Promise<LlmWebSearchResponse> {
     const modelId = GEMINI_MODELS.tier2_vision;
+    const unitsRule =
+      request.userUnits === "imperial"
+        ? "Use imperial units (`fl oz` and `in`, zero `ml`/`cm`)."
+        : "Use metric units (`ml` and `cm`, zero `oz`/`in`).";
     const payload = await this.postGenerateContent(
       modelId,
       {
@@ -540,7 +594,13 @@ export class LiveGeminiGateway implements LLMGateway {
             role: "user",
             parts: [
               {
-                text: `Search authoritative horticultural sources (such as RHS or university extensions) for: ${request.query}. Summarize concisely in ${request.language}.`,
+                text: [
+                  `Search authoritative horticultural sources (such as RHS or university extensions) for: ${request.query}.`,
+                  `Summarize concisely in ${request.language} with zero engineering jargon or raw IDs.`,
+                  unitsRule,
+                  "Recommend safe physical care steps first; NEVER recommend restricted agricultural pesticides, organophosphates, or bleach.",
+                  "Do NOT include raw URLs or markdown links in the summary text.",
+                ].join(" "),
               },
             ],
           },
@@ -554,8 +614,9 @@ export class LiveGeminiGateway implements LLMGateway {
       request.timeoutMs,
     );
 
-    const summary =
+    const rawSummary =
       payload.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("").trim() ?? "";
+    const summary = stripRawUrlsFromSummary(rawSummary);
     const citations = this.extractCitations(payload);
     const inputTokens = payload.usageMetadata?.promptTokenCount ?? 350;
     const outputTokens = payload.usageMetadata?.candidatesTokenCount ?? estimateTextTokens(summary);
@@ -628,6 +689,17 @@ export class LiveGeminiGateway implements LLMGateway {
       },
     };
   }
+}
+
+function resolveToolHistoryTurns(request: LlmGatewayRequest): ToolHistoryTurn[] {
+  if (request.toolHistoryTurns && request.toolHistoryTurns.length > 0) {
+    return request.toolHistoryTurns;
+  }
+  return request.toolHistory.map((item, idx) => ({
+    iteration: idx,
+    calls: [{ callId: item.callId, name: item.name, arguments: item.arguments }],
+    results: [item],
+  }));
 }
 
 function deriveCaptionPhotoQuality(

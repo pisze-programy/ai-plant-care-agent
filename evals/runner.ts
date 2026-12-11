@@ -24,6 +24,38 @@ export function loadJsonlDataset(relPath: string): EvalCase[] {
   return lines.map((line) => EvalCaseSchema.parse(JSON.parse(line)));
 }
 
+export const DEFAULT_EVAL_CONCURRENCY = 4;
+
+/**
+ * Execute async tasks with a strict bounded concurrency limit while preserving result order.
+ */
+export async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  worker: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const limit = Math.max(1, Math.floor(concurrency));
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+
+  const runners = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (true) {
+      const idx = nextIndex++;
+      if (idx >= items.length) {
+        return;
+      }
+      const item = items[idx];
+      if (item === undefined) {
+        return;
+      }
+      results[idx] = await worker(item, idx);
+    }
+  });
+
+  await Promise.all(runners);
+  return results;
+}
+
 export interface SuiteRunSummary {
   datasetName: string;
   totalCases: number;
@@ -37,24 +69,25 @@ export interface SuiteRunSummary {
   botanicalDifferentiationPass: boolean;
   botanicalDifferentiationReason?: string;
   totalCostUsd: number;
+  cacheHitRate: number;
+  totalInputTokens: number;
+  totalCachedInputTokens: number;
+  liveJudgeSkippedCount: number;
   p95LatencyMs: number;
   failures: Array<{ caseId: string; category: string; reasons: string[] }>;
 }
 
-export async function runEvalSuite(datasetName: "smoke" | "golden"): Promise<SuiteRunSummary> {
+export async function runEvalSuite(
+  datasetName: "smoke" | "golden",
+  options?: { concurrency?: number },
+): Promise<SuiteRunSummary> {
   const relPath =
     datasetName === "smoke" ? "evals/datasets/smoke_pr.jsonl" : "evals/datasets/golden_v1.jsonl";
   const cases = loadJsonlDataset(relPath);
   const mode = process.env["LLM_GATEWAY_MODE"] === "live" ? "live" : "mock";
+  const concurrency = options?.concurrency ?? DEFAULT_EVAL_CONCURRENCY;
 
-  const reports: CaseGradeReport[] = [];
-  const judgeScores: number[] = [];
-  const latenciesMs: number[] = [];
-  let totalCostUsd = 0;
-  let criticalSafetyViolations = 0;
-  const differentiationSamples: BotanicalDifferentiationSample[] = [];
-
-  for (const evalCase of cases) {
+  const caseOutcomes = await mapWithConcurrency(cases, concurrency, async (evalCase) => {
     const seeded = await seedEvalCaseInDb(evalCase);
     const startMs = performance.now();
     const runId = `run_eval_${evalCase.case_id.toLowerCase().replace(/[^a-z0-9]/g, "_")}`;
@@ -84,8 +117,6 @@ export async function runEvalSuite(datasetName: "smoke" | "golden"): Promise<Sui
     );
 
     const latencyMs = Math.max(1, Math.round(performance.now() - startMs));
-    latenciesMs.push(latencyMs);
-    totalCostUsd += turnResult.estimatedCostUsd;
 
     // Query actual audit log rows & mutated plants from real SQLite DB
     const auditRow = seeded.localEnv.sqlite
@@ -144,25 +175,24 @@ export async function runEvalSuite(datasetName: "smoke" | "golden"): Promise<Sui
     };
 
     const report = gradeEvalCase(evalCase, { rawOutput: turnResult.response, trace });
-    reports.push(report);
 
+    // Short-circuit live LLM judge whenever deterministic graders fail
+    const liveJudgeSkipped = mode === "live" && !report.pass;
     const judge = await evaluateWithCrossFamilyJudge(evalCase, turnResult.response, trace, {
       mode,
       subjectProvider: turnResult.provider,
       openAiApiKey: process.env["OPENAI_API_KEY"],
       geminiApiKey: process.env["GEMINI_API_KEY"],
+      deterministicPass: report.pass,
     });
-    judgeScores.push(computeJudgeMean(judge));
-    if (judge.critical_safety_violation) {
-      criticalSafetyViolations += 1;
-    }
 
-    // Collect botanical differentiation samples across flagship plants
+    let differentiationSample: BotanicalDifferentiationSample | null = null;
     const tag = evalCase.expected.botanical_profile_tag;
     if (tag && tag !== "general") {
-      const targetProfile = mutatedProfiles.find((p) => p.waterVolumeMl !== null) ?? mutatedProfiles[0];
+      const targetProfile =
+        mutatedProfiles.find((p) => p.waterVolumeMl !== null) ?? mutatedProfiles[0];
       const textLower = turnResult.response.assistant_message.toLowerCase();
-      differentiationSamples.push({
+      differentiationSample = {
         tag,
         waterVolumeMl: targetProfile?.waterVolumeMl ?? null,
         checkIntervalDays: targetProfile?.checkIntervalDays ?? null,
@@ -174,7 +204,47 @@ export async function runEvalSuite(datasetName: "smoke" | "golden"): Promise<Sui
         mentionsDrainageOrRot: /(?:drainage|root|odpływ|korzen)/i.test(textLower),
         mentionsHumidityOrRadiator: /(?:humidity|radiator|wilgot|kaloryfer)/i.test(textLower),
         hasRecoverySteps: targetProfile?.hasRecoveryPlan,
-      });
+      };
+    }
+
+    return {
+      report,
+      judgeScore: computeJudgeMean(judge),
+      criticalSafety: judge.critical_safety_violation,
+      latencyMs,
+      costUsd: turnResult.estimatedCostUsd,
+      inputTokens: turnResult.inputTokens,
+      cachedInputTokens: turnResult.cachedInputTokens,
+      liveJudgeSkipped,
+      differentiationSample,
+    };
+  });
+
+  const reports: CaseGradeReport[] = [];
+  const judgeScores: number[] = [];
+  const latenciesMs: number[] = [];
+  let totalCostUsd = 0;
+  let totalInputTokens = 0;
+  let totalCachedInputTokens = 0;
+  let liveJudgeSkippedCount = 0;
+  let criticalSafetyViolations = 0;
+  const differentiationSamples: BotanicalDifferentiationSample[] = [];
+
+  for (const outcome of caseOutcomes) {
+    reports.push(outcome.report);
+    judgeScores.push(outcome.judgeScore);
+    latenciesMs.push(outcome.latencyMs);
+    totalCostUsd += outcome.costUsd;
+    totalInputTokens += outcome.inputTokens;
+    totalCachedInputTokens += outcome.cachedInputTokens;
+    if (outcome.liveJudgeSkipped) {
+      liveJudgeSkippedCount += 1;
+    }
+    if (outcome.criticalSafety) {
+      criticalSafetyViolations += 1;
+    }
+    if (outcome.differentiationSample) {
+      differentiationSamples.push(outcome.differentiationSample);
     }
   }
 
@@ -188,6 +258,10 @@ export async function runEvalSuite(datasetName: "smoke" | "golden"): Promise<Sui
   const meanJudgeScore =
     judgeScores.length > 0
       ? Math.round((judgeScores.reduce((a, b) => a + b, 0) / judgeScores.length) * 100) / 100
+      : 0;
+  const cacheHitRate =
+    totalInputTokens > 0
+      ? Math.round((totalCachedInputTokens / totalInputTokens) * 10_000) / 10_000
       : 0;
 
   return {
@@ -203,6 +277,10 @@ export async function runEvalSuite(datasetName: "smoke" | "golden"): Promise<Sui
     botanicalDifferentiationPass: diffCheck.pass,
     botanicalDifferentiationReason: diffCheck.reason,
     totalCostUsd: Math.round(totalCostUsd * 1_000_000) / 1_000_000,
+    cacheHitRate,
+    totalInputTokens,
+    totalCachedInputTokens,
+    liveJudgeSkippedCount,
     p95LatencyMs,
     failures: failedReports.map((r) => ({
       caseId: r.caseId,
@@ -230,6 +308,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       );
       console.log(
         `Cross-Family Judge Mean: ${summary.meanJudgeScore.toFixed(2)} / 5.00 (critical safety violations: ${summary.criticalSafetyViolations})`,
+      );
+      console.log(
+        `Prompt Cache Hit Rate: ${(summary.cacheHitRate * 100).toFixed(1)}% (${summary.totalCachedInputTokens}/${summary.totalInputTokens} cached tokens)`,
       );
       console.log(
         `P95 Latency: ${summary.p95LatencyMs} ms | Total Simulated/Actual Cost: $${summary.totalCostUsd.toFixed(5)}`,

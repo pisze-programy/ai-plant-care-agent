@@ -64,6 +64,9 @@ public struct AgentChatView: View {
         .task {
             store.send(.onAppear)
         }
+        .onDisappear {
+            store.send(.onDisappear)
+        }
         .onChange(of: composerPhotoItem) { _, newValue in
             guard let item = newValue else { return }
             composerPhotoItem = nil

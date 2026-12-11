@@ -23,6 +23,7 @@ public struct APIClient: Sendable {
     public var downloadPhoto: @Sendable (_ photoId: String, _ variant: PhotoVariant) async throws -> Data
     public var sendChatTurn: @Sendable (ChatTurnRequest) async throws -> ChatTurnResponse
     public var pollRun: @Sendable (_ runId: String) async throws -> AIRunRecord
+    public var pollRunResult: @Sendable (_ runId: String) async throws -> PolledRunResult
     public var logCareAction: @Sendable (CareActionLogRequest) async throws -> CareActionLogResponse
     public var undoTool: @Sendable (_ auditId: String) async throws -> UndoActionResponse
     public var fetchRoomJournal: @Sendable (_ roomId: String) async throws -> RoomJournalSnapshot

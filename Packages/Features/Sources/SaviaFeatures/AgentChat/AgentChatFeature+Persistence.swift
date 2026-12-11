@@ -81,10 +81,22 @@ extension AgentChatFeature {
 
         let reassurance: String? = {
             guard !healthyNeighbors.isEmpty else { return nil }
-            let joined = healthyNeighbors.joined(separator: state.language == .pl ? " i " : " and ")
+            let joined: String
+            if healthyNeighbors.count <= 2 {
+                joined = healthyNeighbors.joined(separator: state.language == .pl ? " i " : " and ")
+            } else {
+                let prefix = healthyNeighbors.dropLast().joined(separator: ", ")
+                let last = healthyNeighbors.last ?? ""
+                joined = state.language == .pl ? "\(prefix) i \(last)" : "\(prefix), and \(last)"
+            }
+            let isSingular = healthyNeighbors.count == 1
+            let enVerb = isSingular ? "looks healthy" : "look healthy"
+            let plVerb = isSingular ? "wygląda zdrowo" : "wyglądają zdrowo"
+            let enRoom = roomName.isEmpty ? "" : " in \(roomName)"
+            let plRoom = roomName.isEmpty ? "" : " \(strings.polishInRoomPhrase(roomName))"
             return strings.text(
-                en: "Good news — \(joined) in \(roomName) look healthy, so this looks isolated to \(plantLabel).",
-                pl: "Dobra wiadomość — \(joined) \(strings.polishInRoomPhrase(roomName)) wyglądają zdrowo, więc to dotyczy tylko tej rośliny."
+                en: "Good news — \(joined)\(enRoom) \(enVerb), so this looks isolated to \(plantLabel).",
+                pl: "Dobra wiadomość — \(joined)\(plRoom) \(plVerb), więc to dotyczy tylko tej rośliny."
             )
         }()
 

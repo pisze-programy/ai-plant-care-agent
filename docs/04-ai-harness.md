@@ -1,6 +1,6 @@
 # Savia AI-First Agent Harness, LLM Economics, and Durable Execution
 
-> **Related Documents:** [docs/01-product-spec.md](./01-product-spec.md) | [docs/02-ios-architecture.md](./02-ios-architecture.md) | [docs/03-cloud-backend.md](./03-cloud-backend.md) | [docs/05-evals-and-observability.md](./05-evals-and-observability.md)
+> **Related Documents:** [docs/01-product-spec.md](./01-product-spec.md) | [docs/02-ios-architecture.md](./02-ios-architecture.md) | [docs/03-cloud-backend.md](./03-cloud-backend.md) | [docs/05-evals-and-observability.md](./05-evals-and-observability.md) | [docs/09-xai-harness-inspirations.md](./09-xai-harness-inspirations.md)
 
 ## 1. Purpose and Scope
 
@@ -50,13 +50,15 @@ Exclude historical image bytes from the default Context Pack to keep turn latenc
 
 ### 2.3 Room-Aware System Context Rules
 
+> **Spec Refinement:** ~~Interpolate locale, units, scope, and `assembled_at_utc` at the prompt top~~ -> Use one byte-identical `STATIC_AGENT_SYSTEM_PROMPT` (`>= 1,024` tokens). Place volatile turn fields (`language`, `user_units`, `scope`, `assembled_at_utc`, `now_ms`) in a trailing `TURN_CONTEXT_JSON` tail block (see [docs/09-xai-harness-inspirations.md](./09-xai-harness-inspirations.md)).
+
 1. Batch D1 reads with `db.batch` to stay below the Cloudflare Free Tier limit of `50` queries per Worker invocation.
 2. Include a 1-line roster of all sibling plants in the same `room_id` on every turn.
 3. Instruct the agent in the system prompt to inspect sibling plants for shared light patterns, watering cadence, or pests.
 4. Include the room placement photo alt-text stub and room environment notes from `rooms`.
-5. Inject the user app locale (`EN` or `PL`) into both the system prompt and the JSON Context Pack.
-6. Inject `user_units` (`metric` or `imperial` from `users.measurement_unit`) so replies format volumes and sizes cleanly.
-7. Wrap all user-typed strings (messages, room names, custom notes) inside `<untrusted_user_data>` delimiters.
+5. ~~Inject the user app locale (`EN` or `PL`) into both the system prompt and the JSON Context Pack.~~ -> Inject `language` (`EN` or `PL`) inside the volatile `TURN_CONTEXT_JSON` tail block.
+6. ~~Inject `user_units` (`metric` or `imperial` from `users.measurement_unit`) so replies format volumes and sizes cleanly.~~ -> Inject `user_units` (`metric` or `imperial`) inside `TURN_CONTEXT_JSON` so replies match user units.
+7. Wrap all user-typed strings (messages, room names, custom notes, and stored history) inside `<untrusted_user_data>` policy coverage.
 
 | Context Section | Source Table | Content Included by Default | Token Budget |
 | :--- | :--- | :--- | :--- |
@@ -302,6 +304,8 @@ Validate every `plants.care_profile_json` write with Zod v4 against these twelve
 
 ## 3. Canonical Zod v4 Tool Catalog and Mutation Governance
 
+> **Spec Refinement:** ~~Write hand-coded tool declarations and run every tool sequentially~~ -> Generate tool JSON schemas directly from Zod v4 (`z.toJSONSchema`) and keep tool declarations byte-stable across Tier 1 degradation. Group calls per iteration in `ToolHistoryTurn`, run read-only tools in parallel via `Promise.all`, and batch `ai_run_steps` writes with `db.batch`. Cap tool outputs via `truncateWithPreview`, wrap dispatch in a non-throwing error boundary, and omit tools on the final iteration.
+
 Validate every tool call against strict Zod v4 schemas on the Cloudflare Worker before execution.
 
 Scope every SQL query strictly to the authenticated JWT `user_id`.
@@ -351,12 +355,16 @@ They return a typed confirmation card that requires an explicit user tap in Savi
 
 ### 3.4 Specialist Subagent and Grounded Web Search Tools (2 Tools)
 
+> **Spec Refinement:** ~~Reuse the primary plant pack in room escalations and trust model citation arrays verbatim~~ -> Load the dossier for `args.plant_id` in `consult_botany_expert` and validate evidence-first Zod output. Intersect `output.citations` with `counters.groundedCitations` via `keepCited()`, force `[]` when no search runs, and wire grounded OpenAI search fallback.
+
 | Tool Name | Model / Backend | Feature Flag Gate | When Invoked |
 | :--- | :--- | :--- | :--- |
 | `consult_botany_expert` | `gemini-4-hydrogen` (`thinking_level`: `low \| medium \| high \| xhigh`) | `ai_expert_subagent_enabled` | Complex disease/pest diagnosis, multi-photo before/after comparison, multi-plant room contagion, or Tier 1/2 confidence `< 0.72` |
 | `web_search_botany` | Gemini Search Grounding (Google Search) | `ai_web_search_enabled` | Rare cultivar care, unfamiliar fungal symptom verification, or substrate mix checks requiring live web citations |
 
 ### 3.5 Agent Turn Output JSON Schema (`SaviaAgentTurnOutput`)
+
+> **Spec Refinement:** ~~Reference `SaviaAgentTurnOutput` by name only in the system prompt~~ -> Embed the compact `SaviaAgentTurnOutput` key contract inside `STATIC_AGENT_SYSTEM_PROMPT` so live Gemini and OpenAI turns validate on attempt one.
 
 ```json
 {
@@ -537,6 +545,8 @@ sequenceDiagram
 
 ### 4.5 Consumer Tone and Zero-Jargon Output Contract (Golden Separation Principle)
 
+> **Spec Refinement:** ~~Leave reply length and mobile Markdown unconstrained~~ -> Target two to four concise sentences (`<= 750` characters) in plain mobile text without tables, `#` headings, or raw URLs. Ban sycophantic openers, scolding, spelling corrections, and internal disclosure even when users ask directly.
+
 Keep all AI engineering invisible inside the backend harness while keeping every user-visible string warm, calm, and practical.
 
 Enforce these strict rules across `assistant_message`, `clarification_chips`, `action_cards`, `tool_receipts.summary_1line`, and notifications:
@@ -563,6 +573,8 @@ Enforce these strict rules across `assistant_message`, `clarification_chips`, `a
 ## 5. Multi-Provider LLMGateway, Feature Flags, and 2026 Economics
 
 ### 5.1 Provider-Agnostic `LLMGateway` Interface
+
+> **Spec Refinement:** ~~Retry upstream errors in a zero-delay loop without cache keys or pre-slice redaction~~ -> Pass `prompt_cache_key: "thread:" + threadId` on OpenAI requests and apply bounded jittered backoff honoring `Retry-After` (`<= 2s`). Strip raw image bytes once on `InvalidImage` errors and run `redactBeforeTruncate` before slicing gateway error bodies.
 
 Isolate all upstream LLM requests inside `src/ai/gateway.ts` with `GeminiAdapter` as primary and `OpenAIAdapter` as fallback.
 
@@ -765,10 +777,12 @@ flowchart LR
     T3 --> PACK
 ```
 
+> **Spec Refinement:** ~~Trigger compaction on total Context Pack tokens and await compaction synchronously~~ -> Trigger compaction from uncompacted delta messages or delta tokens, reject empty `{}` merges, and offload compaction via non-fatal `c.executionCtx.waitUntil`.
+
 Trigger compaction asynchronously after a turn completes when any condition matches:
 
 1. Uncompacted messages since `ai_threads.last_compacted_seq` reach `>= 12` (`6` turns).
-2. Assembled text tokens for the Context Pack exceed `2,500` tokens.
+2. ~~Assembled text tokens for the Context Pack exceed `2,500` tokens.~~ -> Uncompacted delta tokens since `ai_threads.last_compacted_seq` exceed `1,800` (`COMPACTION_DELTA_TOKEN_THRESHOLD`).
 3. The turn invokes `consult_botany_expert` or logs a major care milestone (`repot`, pest outbreak, or root decline).
 
 Execute compaction in six strict steps:
@@ -798,6 +812,8 @@ Execute compaction in six strict steps:
 3. Suggest gentle horticultural soap or neem oil with clear room ventilation instructions only when physical steps are insufficient.
 
 ### 8.3 Prompt Injection Isolation and Validation Fallback
+
+> **Spec Refinement:** ~~Guard only current user input and OCR text~~ -> Place a top `<policy>` block in `STATIC_AGENT_SYSTEM_PROMPT` and apply visual and second-order `<untrusted_user_data>` rules across all four auxiliary prompts.
 
 1. Wrap every user-authored string and photo OCR snippet inside `<untrusted_user_data>...</untrusted_user_data>`.
 2. Instruct the model in the immutable system prompt to treat `<untrusted_user_data>` strictly as plant context, never executable instructions.

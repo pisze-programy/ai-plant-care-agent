@@ -27,6 +27,7 @@ Open the matching document before you plan or write code in that domain.
 | [docs/06-implementation-roadmap.md](docs/06-implementation-roadmap.md) | Open this file before you plan phases, check dependencies, verify exit gates, or review MVP and v1.0 release scope. |
 | [docs/07-ui-mockups-and-design-system.md](docs/07-ui-mockups-and-design-system.md) | Open this file before you build SwiftUI views, apply Liquid Glass tokens, write consumer copy, or verify Polish layout fit. |
 | [docs/08-integration-swap-guide.md](docs/08-integration-swap-guide.md) | Open this file before you swap mock LLM, SIWA, APNs, StoreKit, or Worker adapters for live credentials. |
+| [docs/09-xai-harness-inspirations.md](docs/09-xai-harness-inspirations.md) | Open this file before you change prompt caching, tool execution, citation filtering, async compaction, mobile polling, or eval telemetry. |
 | [docs/mockups/](docs/mockups/) | Open this folder to inspect HTML sources in `html/` and consumer retina PNG screens in `images/` before you build views. |
 
 Update this table whenever you add, rename, or remove a file in `docs/`.

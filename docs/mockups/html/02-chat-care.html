@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Savia — 02 Monstera Chat</title>
+  <link rel="stylesheet" href="./shared/tokens.css" />
+  <link rel="stylesheet" href="./shared/ios-chrome.css" />
+  <style>
+    .chat-header-wrap {
+      padding: 4px 14px 8px;
+      z-index: 25;
+      flex-shrink: 0;
+    }
+
+    .chat-topbar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 6px 8px;
+      border-radius: 26px;
+      background: rgba(255, 255, 255, 0.82);
+      -webkit-backdrop-filter: var(--glass-blur);
+      backdrop-filter: var(--glass-blur);
+      border: 1px solid rgba(255, 255, 255, 0.94);
+      box-shadow: var(--glass-shadow), var(--glass-inset), 0 0 0 0.5px var(--glass-hairline);
+    }
+
+    .top-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: rgba(28, 27, 25, 0.05);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--ink-primary);
+      flex-shrink: 0;
+    }
+
+    .avatar-ring {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      overflow: hidden;
+      border: 1.5px solid rgba(63, 115, 84, 0.28);
+      flex-shrink: 0;
+    }
+
+    .chat-title-col {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .chat-title-col h1 {
+      font-family: var(--font-serif);
+      font-size: 17px;
+      font-weight: 600;
+      color: var(--ink-primary);
+      line-height: 1.15;
+    }
+
+    .chat-title-col p {
+      font-size: 11.5px;
+      color: var(--ink-secondary);
+      font-weight: 500;
+    }
+
+    .chat-feed {
+      flex: 1;
+      padding: 4px 16px 84px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      overflow: hidden;
+    }
+
+    .time-stamp {
+      align-self: center;
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--ink-tertiary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Savia Warm Message Bubble */
+    .savia-bubble {
+      align-self: flex-start;
+      max-width: 92%;
+      background: var(--surface);
+      border-radius: 22px 22px 22px 7px;
+      border: 1px solid rgba(28, 27, 25, 0.05);
+      box-shadow: var(--card-shadow);
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .savia-text {
+      font-size: 14px;
+      color: var(--ink-primary);
+      line-height: 1.42;
+    }
+
+    .quick-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+    }
+
+    .chip-cobalt {
+      height: 33px;
+      padding: 0 12px;
+      border-radius: var(--r-pill);
+      background: var(--water-primary);
+      color: #FFFFFF;
+      font-size: 12.5px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      box-shadow: 0 4px 12px rgba(37, 104, 176, 0.22);
+    }
+
+    .chip-soft {
+      height: 33px;
+      padding: 0 11px;
+      border-radius: var(--r-pill);
+      background: var(--water-tint);
+      color: var(--water-primary);
+      border: 1px solid rgba(37, 104, 176, 0.14);
+      font-size: 12.5px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+    }
+
+    .chip-neutral {
+      height: 33px;
+      padding: 0 11px;
+      border-radius: var(--r-pill);
+      background: var(--surface-recessed);
+      color: var(--ink-secondary);
+      border: 1px solid rgba(28, 27, 25, 0.05);
+      font-size: 12.5px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    /* Quiet Logged Event Whisper Pill */
+    .logged-whisper {
+      align-self: center;
+      padding: 6px 13px;
+      border-radius: var(--r-pill);
+      background: var(--sage-tint);
+      color: var(--sage-primary);
+      font-size: 12px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Pure User Photo Bubble (Zero technical tags) */
+    .user-bubble {
+      align-self: flex-end;
+      width: 78%;
+      background: #EFECE5;
+      border: 1px solid rgba(28, 27, 25, 0.05);
+      border-radius: 22px 22px 7px 22px;
+      padding: 7px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .user-photo {
+      width: 100%;
+      height: 146px;
+      border-radius: 15px;
+      overflow: hidden;
+    }
+
+    .user-text {
+      font-size: 14px;
+      color: var(--ink-primary);
+      line-height: 1.38;
+      padding: 0 6px 3px;
+    }
+
+    /* Subtle Inline Reminder Note */
+    .inline-note {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding-top: 8px;
+      border-top: 1px solid var(--divider);
+      font-size: 12px;
+      color: var(--ink-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .inline-note svg {
+      color: var(--sage-primary);
+    }
+
+    .inline-change {
+      margin-left: auto;
+      color: var(--water-primary);
+      font-weight: 600;
+    }
+
+    /* Clean Liquid Glass Composer */
+    .composer-wrap {
+      position: absolute;
+      left: 16px;
+      right: 16px;
+      bottom: 22px;
+      z-index: 45;
+    }
+
+    .composer-bar {
+      height: 50px;
+      padding: 5px 6px 5px 7px;
+      border-radius: var(--r-pill);
+      background: rgba(255, 255, 255, 0.86);
+      -webkit-backdrop-filter: blur(26px) saturate(190%);
+      backdrop-filter: blur(26px) saturate(190%);
+      border: 1px solid rgba(255, 255, 255, 0.94);
+      box-shadow: var(--glass-shadow), var(--glass-inset), 0 0 0 0.5px var(--glass-hairline);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .composer-plus {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      background: var(--surface-recessed);
+      color: var(--ink-primary);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .composer-placeholder {
+      flex: 1;
+      font-size: 14px;
+      color: var(--ink-tertiary);
+    }
+
+    .composer-send {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      background: var(--sage-primary);
+      color: #FFFFFF;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+  </style>
+</head>
+<body class="screen-stage">
+  <div class="ios-screen" id="app"></div>
+
+  <script src="./shared/botanical-art.js"></script>
+  <script>
+    const A = window.SaviaArt;
+    document.getElementById("app").innerHTML = `
+      ${A.statusBarHTML("9:41")}
+
+      <div class="chat-header-wrap">
+        <div class="chat-topbar">
+          <div class="top-btn">${A.icons.back(17)}</div>
+          <div class="avatar-ring">${A.monsteraPhotoSVG("ch-av")}</div>
+          <div class="chat-title-col">
+            <h1>Monstera</h1>
+            <p>Living Room</p>
+          </div>
+          <div class="top-btn">${A.icons.journal(15)}</div>
+        </div>
+      </div>
+
+      <div class="chat-feed">
+        <div class="time-stamp">Today &middot; 8:30 AM</div>
+
+        <div class="savia-bubble">
+          <div class="savia-text">
+            It&rsquo;s been 9 days since Monstera&rsquo;s last watering. If the top soil feels dry, pour about <strong>500 ml</strong> today.
+          </div>
+          <div class="quick-chips">
+            <span class="chip-cobalt">${A.icons.drop("#FFFFFF", "#FFFFFF", 13)}Watered 500 ml</span>
+            <span class="chip-soft">Still damp</span>
+            <span class="chip-neutral">${A.icons.camera(13)}Send photo</span>
+          </div>
+        </div>
+
+        <div class="logged-whisper">
+          ${A.icons.check(13)}
+          <span>Watered 500 ml &middot; Today, 9:14 AM</span>
+        </div>
+
+        <div class="user-bubble">
+          <div class="user-photo">${A.monsteraPhotoSVG("ch-ph")}</div>
+          <div class="user-text">Done! A new leaf is unfurling.</div>
+        </div>
+
+        <div class="savia-bubble">
+          <div class="savia-text">
+            That new leaf looks gorgeous! I&rsquo;ll remind you around Dec 19 &mdash; your other Living Room plants are all set.
+          </div>
+          <div class="inline-note">
+            ${A.icons.calendar(13)}
+            <span>Reminder set &middot; Dec 19</span>
+            <span class="inline-change">Change</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="bottom-glass-fade" style="height: 82px;"></div>
+      <div class="composer-wrap">
+        <div class="composer-bar">
+          <div class="composer-plus">${A.icons.plus(18)}</div>
+          <div class="composer-placeholder">Message Savia...</div>
+          <div class="composer-send">${A.icons.send(16)}</div>
+        </div>
+      </div>
+      <div class="home-indicator"></div>
+    `;
+  </script>
+</body>
+</html>

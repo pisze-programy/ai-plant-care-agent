@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8" />
+  <title>Savia — 08 Polish Chat</title>
+  <link rel="stylesheet" href="./shared/tokens.css" />
+  <link rel="stylesheet" href="./shared/ios-chrome.css" />
+  <style>
+    .chat-header-wrap {
+      padding: 4px 14px 8px;
+      z-index: 25;
+      flex-shrink: 0;
+    }
+
+    .chat-topbar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 6px 8px;
+      border-radius: 26px;
+      background: rgba(255, 255, 255, 0.82);
+      -webkit-backdrop-filter: var(--glass-blur);
+      backdrop-filter: var(--glass-blur);
+      border: 1px solid rgba(255, 255, 255, 0.94);
+      box-shadow: var(--glass-shadow), var(--glass-inset), 0 0 0 0.5px var(--glass-hairline);
+    }
+
+    .top-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: rgba(28, 27, 25, 0.05);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--ink-primary);
+      flex-shrink: 0;
+    }
+
+    .avatar-ring {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      overflow: hidden;
+      border: 1.5px solid rgba(63, 115, 84, 0.28);
+      flex-shrink: 0;
+    }
+
+    .chat-title-col {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .chat-title-col h1 {
+      font-family: var(--font-serif);
+      font-size: 17px;
+      font-weight: 600;
+      color: var(--ink-primary);
+      line-height: 1.15;
+    }
+
+    .chat-title-col p {
+      font-size: 11.5px;
+      color: var(--ink-secondary);
+      font-weight: 500;
+    }
+
+    .chat-feed {
+      flex: 1;
+      padding: 4px 16px 84px;
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+      overflow: hidden;
+    }
+
+    .time-stamp {
+      align-self: center;
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--ink-tertiary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .savia-bubble {
+      align-self: flex-start;
+      max-width: 94%;
+      background: var(--surface);
+      border-radius: 22px 22px 22px 7px;
+      border: 1px solid rgba(28, 27, 25, 0.05);
+      box-shadow: var(--card-shadow);
+      padding: 11px 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .savia-text {
+      font-size: 13.5px;
+      color: var(--ink-primary);
+      line-height: 1.40;
+    }
+
+    .quick-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .chip-cobalt {
+      height: 32px;
+      padding: 0 11px;
+      border-radius: var(--r-pill);
+      background: var(--water-primary);
+      color: #FFFFFF;
+      font-size: 12px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      box-shadow: 0 4px 12px rgba(37, 104, 176, 0.22);
+    }
+
+    .chip-soft {
+      height: 32px;
+      padding: 0 10px;
+      border-radius: var(--r-pill);
+      background: var(--water-tint);
+      color: var(--water-primary);
+      border: 1px solid rgba(37, 104, 176, 0.14);
+      font-size: 12px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+    }
+
+    .chip-neutral {
+      height: 32px;
+      padding: 0 10px;
+      border-radius: var(--r-pill);
+      background: var(--surface-recessed);
+      color: var(--ink-secondary);
+      border: 1px solid rgba(28, 27, 25, 0.05);
+      font-size: 12px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .logged-whisper {
+      align-self: center;
+      padding: 6px 13px;
+      border-radius: var(--r-pill);
+      background: var(--sage-tint);
+      color: var(--sage-primary);
+      font-size: 12px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .user-bubble {
+      align-self: flex-end;
+      width: 80%;
+      background: #EFECE5;
+      border: 1px solid rgba(28, 27, 25, 0.05);
+      border-radius: 22px 22px 7px 22px;
+      padding: 7px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .user-photo {
+      width: 100%;
+      height: 136px;
+      border-radius: 15px;
+      overflow: hidden;
+    }
+
+    .user-text {
+      font-size: 13.5px;
+      color: var(--ink-primary);
+      line-height: 1.36;
+      padding: 0 6px 2px;
+    }
+
+    .inline-note {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding-top: 8px;
+      border-top: 1px solid var(--divider);
+      font-size: 12px;
+      color: var(--ink-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .inline-note svg {
+      color: var(--sage-primary);
+    }
+
+    .inline-change {
+      margin-left: auto;
+      color: var(--water-primary);
+      font-weight: 600;
+    }
+
+    .composer-wrap {
+      position: absolute;
+      left: 16px;
+      right: 16px;
+      bottom: 22px;
+      z-index: 45;
+    }
+
+    .composer-bar {
+      height: 50px;
+      padding: 5px 6px 5px 7px;
+      border-radius: var(--r-pill);
+      background: rgba(255, 255, 255, 0.86);
+      -webkit-backdrop-filter: blur(26px) saturate(190%);
+      backdrop-filter: blur(26px) saturate(190%);
+      border: 1px solid rgba(255, 255, 255, 0.94);
+      box-shadow: var(--glass-shadow), var(--glass-inset), 0 0 0 0.5px var(--glass-hairline);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .composer-plus {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      background: var(--surface-recessed);
+      color: var(--ink-primary);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .composer-placeholder {
+      flex: 1;
+      font-size: 14px;
+      color: var(--ink-tertiary);
+    }
+
+    .composer-send {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      background: var(--sage-primary);
+      color: #FFFFFF;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+  </style>
+</head>
+<body class="screen-stage">
+  <div class="ios-screen" id="app"></div>
+
+  <script src="./shared/botanical-art.js"></script>
+  <script>
+    const A = window.SaviaArt;
+    document.getElementById("app").innerHTML = `
+      ${A.statusBarHTML("9:41")}
+
+      <div class="chat-header-wrap">
+        <div class="chat-topbar">
+          <div class="top-btn">${A.icons.back(17)}</div>
+          <div class="avatar-ring">${A.monsteraPhotoSVG("pl-av")}</div>
+          <div class="chat-title-col">
+            <h1>Monstera</h1>
+            <p>Salon</p>
+          </div>
+          <div class="top-btn">${A.icons.journal(15)}</div>
+        </div>
+      </div>
+
+      <div class="chat-feed">
+        <div class="time-stamp">Dzi&#x15B; &middot; 8:30</div>
+
+        <div class="savia-bubble">
+          <div class="savia-text">
+            Dzie&#x144; dobry! Min&#x119;&#x142;o 9 dni od ostatniego podlania Monstery. Je&#x15B;li ziemia z wierzchu jest sucha, wlej ok. <strong>500 ml</strong>.
+          </div>
+          <div class="quick-chips">
+            <span class="chip-cobalt">${A.icons.drop("#FFFFFF", "#FFFFFF", 13)}Podlano 500 ml</span>
+            <span class="chip-soft">Ziemia wilgotna</span>
+            <span class="chip-neutral">${A.icons.camera(13)}Zdj&#x119;cie</span>
+          </div>
+        </div>
+
+        <div class="logged-whisper">
+          ${A.icons.check(13)}
+          <span>Podlano 500 ml &middot; Dzi&#x15B;, 9:14</span>
+        </div>
+
+        <div class="user-bubble">
+          <div class="user-photo">${A.monsteraPhotoSVG("pl-ph")}</div>
+          <div class="user-text">Gotowe! W&#x142;a&#x15B;nie rozwija si&#x119; nowy li&#x15B;&#x107;.</div>
+        </div>
+
+        <div class="savia-bubble">
+          <div class="savia-text">
+            Pi&#x119;kny nowy li&#x15B;&#x107;! Przypomn&#x119; Ci zn&oacute;w 19 grudnia &mdash; pozosta&#x142;e ro&#x15B;liny w Salonie maj&#x105; si&#x119; &#x15B;wietnie.
+          </div>
+          <div class="inline-note">
+            ${A.icons.calendar(13)}
+            <span>Przypomnienie: 19 gru</span>
+            <span class="inline-change">Zmie&#x144;</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="bottom-glass-fade" style="height: 82px;"></div>
+      <div class="composer-wrap">
+        <div class="composer-bar">
+          <div class="composer-plus">${A.icons.plus(18)}</div>
+          <div class="composer-placeholder">Napisz do Savii...</div>
+          <div class="composer-send">${A.icons.send(16)}</div>
+        </div>
+      </div>
+      <div class="home-indicator"></div>
+    `;
+  </script>
+</body>
+</html>

@@ -1,0 +1,93 @@
+name: Savia AI Evals
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "backend/src/ai/**"
+      - "backend/src/prompts/**"
+      - "backend/src/schemas/**"
+      - "src/ai/**"
+      - "prompts/**"
+      - "schemas/**"
+      - "evals/**"
+      - ".github/workflows/ai-evals.yml"
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: ai-evals-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pr-eval-gate:
+    name: PR Evals (Unit, Chaos, Smoke)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.0.6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run Layer 1 unit graders and Layer 4 Miniflare chaos suite
+        run: |
+          if [ -f package.json ] && [ -d evals ]; then
+            pnpm install --frozen-lockfile || pnpm install
+            pnpm eval:unit
+            pnpm eval:chaos
+          else
+            echo "Eval harness package not created yet; skipping PR eval gate."
+          fi
+
+      - name: Run 24-case smoke suite
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          if [ -f package.json ] && [ -d evals ]; then
+            pnpm eval:smoke
+          else
+            echo "Eval harness package not created yet; skipping smoke evals."
+          fi
+
+  nightly-golden-and-ab:
+    name: Nightly Golden Dataset, Compaction, and A/B Scorecard
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.0.6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run nightly 80-case golden evals and compaction replay
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          if [ -f package.json ] && [ -d evals ]; then
+            pnpm install --frozen-lockfile || pnpm install
+            pnpm eval:golden
+            if [ -f evals/compaction/compaction_replay.test.ts ]; then
+              pnpm vitest run evals/compaction/compaction_replay.test.ts
+            fi
+          else
+            echo "Eval harness package not created yet; skipping nightly golden evals."
+          fi

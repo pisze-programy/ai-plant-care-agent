@@ -1,0 +1,98 @@
+name: Savia CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  governance-and-safety:
+    name: Secrets and Consumer UI Jargon Guardrails
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check for leaked secrets and forbidden files
+        run: ./scripts/check-secrets.sh
+
+      - name: Check SwiftUI views and catalogs for developer jargon
+        run: ./scripts/check-ui-jargon.sh
+
+  backend-typecheck-and-test:
+    name: Cloudflare Workers Backend Typecheck and Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.0.6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run backend typecheck and unit tests
+        run: |
+          if [ -f backend/package.json ]; then
+            pnpm --dir backend install --frozen-lockfile || pnpm --dir backend install
+            pnpm --dir backend typecheck
+            pnpm --dir backend test
+          else
+            echo "backend/package.json not created yet; skipping backend job."
+          fi
+
+  ios-swift6-build-lint-test:
+    name: iOS Swift 6 Build, SwiftLint, and Tests
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify SwiftLint strict rules
+        run: |
+          if [ -d ios ] || [ -d Packages ]; then
+            if command -v swiftlint >/dev/null 2>&1; then
+              swiftlint lint --strict
+            else
+              brew install swiftlint
+              swiftlint lint --strict
+            fi
+          else
+            echo "ios/ and Packages/ not created yet; skipping SwiftLint."
+          fi
+
+      - name: Build and test Swift 6 packages
+        run: |
+          if [ -f Packages/Package.swift ]; then
+            xcrun swift test --package-path Packages -Xswiftc -strict-concurrency=complete
+          else
+            echo "Packages/Package.swift not created yet; skipping Swift package tests."
+          fi
+
+      - name: Generate and build iOS Xcode project
+        run: |
+          if [ -f ios/project.yml ]; then
+            if ! command -v xcodegen >/dev/null 2>&1; then
+              brew install xcodegen
+            fi
+            (cd ios && xcodegen generate)
+            xcodebuild \
+              -project ios/Savia.xcodeproj \
+              -scheme Savia \
+              -destination "generic/platform=iOS Simulator" \
+              SWIFT_STRICT_CONCURRENCY=complete \
+              CODE_SIGNING_ALLOWED=NO \
+              build
+          else
+            echo "ios/project.yml not created yet; skipping xcodebuild."
+          fi

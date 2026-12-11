@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Savia — 05 Living Room Journal</title>
+  <link rel="stylesheet" href="./shared/tokens.css" />
+  <link rel="stylesheet" href="./shared/ios-chrome.css" />
+  <style>
+    .content {
+      flex: 1;
+      padding: 4px 16px 86px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      overflow: hidden;
+    }
+
+    .nav-bar {
+      display: grid;
+      grid-template-columns: 38px 1fr 38px;
+      align-items: center;
+      padding: 2px 0;
+    }
+
+    .nav-center {
+      text-align: center;
+    }
+
+    .nav-center h1 {
+      font-family: var(--font-serif);
+      font-size: 21px;
+      font-weight: 600;
+      letter-spacing: -0.35px;
+      color: var(--ink-primary);
+      line-height: 1.1;
+    }
+
+    .nav-center p {
+      font-size: 11.5px;
+      color: var(--ink-secondary);
+      font-weight: 500;
+    }
+
+    .room-photo-card {
+      width: 100%;
+      height: 116px;
+      border-radius: 20px;
+      overflow: hidden;
+      position: relative;
+      border: 1px solid rgba(28, 27, 25, 0.05);
+      box-shadow: var(--card-shadow);
+      flex-shrink: 0;
+    }
+
+    .light-tag {
+      position: absolute;
+      top: 8px;
+      left: 8px;
+      padding: 4px 10px;
+      border-radius: var(--r-pill);
+      font-size: 10.5px;
+      font-weight: 600;
+      color: var(--ink-primary);
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .light-tag svg {
+      color: var(--ochre-primary);
+    }
+
+    /* 3-Plant Horizontal Grid */
+    .plants-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+
+    .pl-card {
+      background: var(--surface);
+      border-radius: 17px;
+      padding: 7px 7px 8px;
+      border: 1px solid rgba(28, 27, 25, 0.05);
+      box-shadow: var(--card-shadow);
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .pl-img {
+      width: 100%;
+      height: 62px;
+      border-radius: 11px;
+      overflow: hidden;
+    }
+
+    .pl-name {
+      font-family: var(--font-serif);
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--ink-primary);
+      line-height: 1.15;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .pl-status {
+      font-size: 10px;
+      font-weight: 600;
+      padding: 2px 6.5px;
+      border-radius: var(--r-pill);
+      width: fit-content;
+    }
+
+    /* What Savia Remembers Card */
+    .remember-card {
+      background: linear-gradient(135deg, #F4F9F5 0%, #FFFFFF 100%);
+      border-radius: 18px;
+      padding: 10px 12px;
+      border: 1px solid rgba(63, 115, 84, 0.16);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .rem-title {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--sage-primary);
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .rem-body {
+      font-size: 11.8px;
+      letter-spacing: -0.08px;
+      color: var(--ink-primary);
+      line-height: 1.38;
+    }
+
+    /* Section Headings */
+    .section-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--ink-primary);
+      padding: 0 3px;
+    }
+
+    /* Recent Care Calm Timeline */
+    .timeline-card {
+      background: var(--surface);
+      border-radius: 18px;
+      border: 1px solid rgba(28, 27, 25, 0.05);
+      box-shadow: var(--card-shadow);
+      overflow: hidden;
+    }
+
+    .tl-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8.5px 12px;
+      font-size: 12px;
+    }
+
+    .tl-row + .tl-row {
+      border-top: 1px solid var(--divider);
+    }
+
+    .tl-left {
+      color: var(--ink-primary);
+      font-weight: 500;
+    }
+
+    .tl-date {
+      font-size: 11px;
+      color: var(--ink-tertiary);
+      font-variant-numeric: tabular-nums;
+      flex-shrink: 0;
+    }
+
+    /* Upcoming Card */
+    .upcoming-card {
+      background: var(--surface);
+      border-radius: 18px;
+      border: 1px solid rgba(28, 27, 25, 0.05);
+      box-shadow: var(--card-shadow);
+      padding: 9px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .up-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+    }
+
+    .up-left {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      color: var(--ink-primary);
+      font-weight: 500;
+    }
+
+    .up-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+    }
+
+    .bottom-cta-wrap {
+      position: absolute;
+      left: 16px;
+      right: 16px;
+      bottom: 22px;
+      z-index: 50;
+    }
+  </style>
+</head>
+<body class="screen-stage">
+  <div class="ios-screen" id="app"></div>
+
+  <script src="./shared/botanical-art.js"></script>
+  <script>
+    const A = window.SaviaArt;
+    document.getElementById("app").innerHTML = `
+      ${A.statusBarHTML("9:41")}
+      <div class="content">
+        <div class="nav-bar">
+          <div class="glass-circle">${A.icons.back(17)}</div>
+          <div class="nav-center">
+            <h1>Living Room</h1>
+            <p>3 plants</p>
+          </div>
+          <div></div>
+        </div>
+
+        <div class="room-photo-card">
+          ${A.livingRoomWideSVG("jr-rm")}
+          <div class="glass-clear light-tag">
+            ${A.icons.sun(12)}
+            <span>Bright indirect light</span>
+          </div>
+        </div>
+
+        <div class="plants-grid">
+          <div class="pl-card">
+            <div class="pl-img">${A.monsteraPhotoSVG("jr-m")}</div>
+            <div class="pl-name">Monstera</div>
+            <span class="pl-status pill-water">Water ~500 ml</span>
+          </div>
+          <div class="pl-card">
+            <div class="pl-img">${A.fiddleLeafPhotoSVG("jr-f", true)}</div>
+            <div class="pl-name">Fiddle Leaf Fig</div>
+            <span class="pl-status pill-terracotta">Check soil</span>
+          </div>
+          <div class="pl-card">
+            <div class="pl-img">${A.pothosPhotoSVG("jr-p")}</div>
+            <div class="pl-name">Golden Pothos</div>
+            <span class="pl-status pill-sage">Happy</span>
+          </div>
+        </div>
+
+        <div class="remember-card">
+          <div class="rem-title">${A.icons.leaf("none", "#3F7354", 13)}What Savia remembers</div>
+          <div class="rem-body">
+            Living Room dries out every 9&ndash;11 days in winter. Monstera and Pothos are thriving; watching one Ficus leaf.
+          </div>
+        </div>
+
+        <div class="section-title">Recent Care</div>
+        <div class="timeline-card">
+          <div class="tl-row">
+            <span class="tl-left">Monstera watered (500 ml)</span>
+            <span class="tl-date">Today</span>
+          </div>
+          <div class="tl-row">
+            <span class="tl-left">Ficus soil felt damp</span>
+            <span class="tl-date">Dec 10</span>
+          </div>
+          <div class="tl-row">
+            <span class="tl-left">Pothos watered (250 ml)</span>
+            <span class="tl-date">Dec 8</span>
+          </div>
+        </div>
+
+        <div class="section-title">Upcoming</div>
+        <div class="upcoming-card">
+          <div class="up-row">
+            <span class="up-left"><span class="up-dot" style="background: var(--ochre-primary);"></span>Ficus photo check</span>
+            <span class="pill pill-ochre tabular" style="font-size: 10.5px; padding: 2px 8px;">Dec 16</span>
+          </div>
+          <div class="up-row">
+            <span class="up-left"><span class="up-dot" style="background: var(--water-primary);"></span>Monstera soil check</span>
+            <span class="pill pill-water tabular" style="font-size: 10.5px; padding: 2px 8px;">Dec 19</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="bottom-glass-fade" style="height: 82px;"></div>
+      <div class="bottom-cta-wrap">
+        <button class="btn-sage" style="width: 100%; height: 48px; font-size: 14.5px;">
+          ${A.icons.chat("none", "#FFFFFF", 18)}
+          <span>Ask Savia to update anything</span>
+        </button>
+      </div>
+      <div class="home-indicator"></div>
+    `;
+  </script>
+</body>
+</html>

@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Savia — 03 Camera Add Plant</title>
+  <link rel="stylesheet" href="./shared/tokens.css" />
+  <link rel="stylesheet" href="./shared/ios-chrome.css" />
+  <style>
+    .camera-stage {
+      width: 100%;
+      height: 410px;
+      position: relative;
+      flex-shrink: 0;
+      overflow: hidden;
+    }
+
+    .camera-nav {
+      position: absolute;
+      top: 56px;
+      left: 16px;
+      right: 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      z-index: 25;
+    }
+
+    .retake-pill {
+      height: 36px;
+      padding: 0 14px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink-primary);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .vf-corner {
+      position: absolute;
+      width: 22px;
+      height: 22px;
+      border-color: rgba(255, 255, 255, 0.88);
+      border-style: solid;
+      z-index: 15;
+    }
+
+    .vf-tl { top: 108px; left: 26px; border-width: 2px 0 0 2px; border-radius: 7px 0 0 0; }
+    .vf-tr { top: 108px; right: 26px; border-width: 2px 2px 0 0; border-radius: 0 7px 0 0; }
+    .vf-bl { bottom: 48px; left: 26px; border-width: 0 0 2px 2px; border-radius: 0 0 0 7px; }
+    .vf-br { bottom: 48px; right: 26px; border-width: 0 2px 2px 0; border-radius: 0 0 7px 0; }
+
+    /* Warm Liquid Glass Bottom Sheet */
+    .add-sheet {
+      flex: 1;
+      margin-top: -26px;
+      position: relative;
+      z-index: 30;
+      border-radius: 32px 32px 0 0;
+      padding: 12px 20px 26px;
+      background: rgba(255, 255, 255, 0.94);
+      -webkit-backdrop-filter: blur(30px) saturate(190%);
+      backdrop-filter: blur(30px) saturate(190%);
+      border-top: 1px solid rgba(255, 255, 255, 0.98);
+      box-shadow: 0 -14px 36px rgba(28, 27, 25, 0.11);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .sheet-handle {
+      width: 38px;
+      height: 4.5px;
+      border-radius: 99px;
+      background: rgba(28, 27, 25, 0.15);
+      margin: 0 auto 2px;
+    }
+
+    .plant-id-block h1 {
+      font-family: var(--font-serif);
+      font-size: 27px;
+      font-weight: 600;
+      letter-spacing: -0.45px;
+      line-height: 1.1;
+      color: var(--ink-primary);
+    }
+
+    .plant-latin {
+      font-size: 14px;
+      font-style: italic;
+      color: var(--ink-secondary);
+      margin-top: 3px;
+    }
+
+    .room-picker {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .picker-label {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink-secondary);
+    }
+
+    .room-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+    }
+
+    .rm-chip {
+      height: 34px;
+      padding: 0 13px;
+      border-radius: var(--r-pill);
+      font-size: 13px;
+      font-weight: 600;
+      background: var(--surface-recessed);
+      color: var(--ink-secondary);
+      border: 1px solid rgba(28, 27, 25, 0.05);
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .rm-chip.active {
+      background: var(--sage-tint);
+      color: var(--sage-primary);
+      border-color: rgba(63, 115, 84, 0.30);
+    }
+
+    /* Plain Human Care Plan Card */
+    .care-plan-box {
+      background: var(--surface-warm-tint);
+      border-radius: 18px;
+      padding: 13px 14px;
+      border: 1px solid rgba(28, 27, 25, 0.05);
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+    }
+
+    .care-plan-icon {
+      width: 30px;
+      height: 30px;
+      border-radius: 10px;
+      background: var(--water-tint);
+      color: var(--water-primary);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+
+    .care-plan-text {
+      font-size: 13.5px;
+      color: var(--ink-primary);
+      line-height: 1.42;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .cta-stack {
+      margin-top: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .not-plant-link {
+      text-align: center;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink-secondary);
+      padding-top: 3px;
+    }
+  </style>
+</head>
+<body class="screen-stage">
+  <div class="ios-screen" id="app"></div>
+
+  <script src="./shared/botanical-art.js"></script>
+  <script>
+    const A = window.SaviaArt;
+    document.getElementById("app").innerHTML = `
+      ${A.statusBarHTML("9:41", "overlay")}
+
+      <div class="camera-stage">
+        ${A.fiddleLeafPhotoSVG("cam-fig", false)}
+        <div class="camera-nav">
+          <div class="glass-circle">${A.icons.close(16)}</div>
+          <div class="glass-pill retake-pill">${A.icons.camera(15)}<span>Retake</span></div>
+        </div>
+        <div class="vf-corner vf-tl"></div>
+        <div class="vf-corner vf-tr"></div>
+        <div class="vf-corner vf-bl"></div>
+        <div class="vf-corner vf-br"></div>
+      </div>
+
+      <div class="add-sheet">
+        <div class="sheet-handle"></div>
+
+        <div class="plant-id-block">
+          <h1>Fiddle Leaf Fig</h1>
+          <div class="plant-latin">Ficus lyrata</div>
+        </div>
+
+        <div class="room-picker">
+          <div class="picker-label">Where does it live?</div>
+          <div class="room-chips">
+            <span class="rm-chip active">${A.icons.check(12)}Living Room</span>
+            <span class="rm-chip">Bedroom</span>
+            <span class="rm-chip">Kitchen</span>
+            <span class="rm-chip">+ New</span>
+          </div>
+        </div>
+
+        <div class="care-plan-box">
+          <div class="care-plan-icon">${A.icons.drop("none", "#2568B0", 16)}</div>
+          <div class="care-plan-text">
+            Check soil every 8 days &middot; About 400 ml when top feels dry. First reminder Dec 19.
+          </div>
+        </div>
+
+        <div class="cta-stack">
+          <button class="btn-primary" style="width: 100%; height: 48px;">Save to Living Room</button>
+          <button class="btn-secondary" style="width: 100%; height: 45px;">Save &amp; add another</button>
+          <div class="not-plant-link">Not this plant?</div>
+        </div>
+      </div>
+
+      <div class="home-indicator"></div>
+    `;
+  </script>
+</body>
+</html>

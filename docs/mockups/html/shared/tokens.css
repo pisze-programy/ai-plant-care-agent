@@ -1,0 +1,79 @@
+/* Savia — Clean White iOS 26 Liquid Glass Design Tokens */
+:root {
+  /* Surfaces */
+  --canvas: #F8F7F4;
+  --surface: #FFFFFF;
+  --surface-recessed: #F2EFE9;
+  --surface-warm-tint: #F6F2EC;
+  --divider: #E6E2DA;
+
+  /* iOS 26 Liquid Glass Chrome */
+  --glass-bg: rgba(255, 255, 255, 0.72);
+  --glass-clear-bg: rgba(255, 255, 255, 0.62);
+  --glass-strong-bg: rgba(255, 255, 255, 0.88);
+  --glass-blur: blur(24px) saturate(180%);
+  --glass-blur-soft: blur(18px) saturate(165%);
+  --glass-specular: rgba(255, 255, 255, 0.85);
+  --glass-hairline: rgba(28, 27, 25, 0.08);
+  --glass-shadow: 0 8px 28px rgba(28, 27, 25, 0.08), 0 1px 3px rgba(28, 27, 25, 0.04);
+  --glass-inset: inset 0 1px 0 rgba(255, 255, 255, 0.90), inset 0 -1px 0 rgba(28, 27, 25, 0.03);
+
+  /* Card Elevation */
+  --card-shadow: 0 4px 18px rgba(28, 27, 25, 0.05), 0 1px 2px rgba(28, 27, 25, 0.03);
+  --card-shadow-lg: 0 12px 32px rgba(28, 27, 25, 0.08), 0 2px 6px rgba(28, 27, 25, 0.04);
+
+  /* Ink Hierarchy */
+  --ink-primary: #1C1B19;
+  --ink-secondary: #5E5A53;
+  --ink-tertiary: #8A857C;
+
+  /* Four Approved Muted Botanical Accents (Zero Neon) */
+  --water-primary: #2568B0;
+  --water-pressed: #1E5693;
+  --water-tint: #EAF2FB;
+
+  --sage-primary: #3F7354;
+  --sage-tint: #EBF4EE;
+
+  --terracotta-primary: #C2593F;
+  --terracotta-tint: #FBECE8;
+
+  --ochre-primary: #B87D23;
+  --ochre-tint: #FDF5E6;
+
+  /* Typography */
+  --font-serif: ui-serif, 'New York', 'Iowan Old Style', Georgia, serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', system-ui, sans-serif;
+
+  /* Radii */
+  --r-xs: 8px;
+  --r-sm: 12px;
+  --r-md: 16px;
+  --r-lg: 22px;
+  --r-xl: 28px;
+  --r-pill: 9999px;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  font-family: var(--font-sans);
+  color: var(--ink-primary);
+  background: var(--canvas);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.serif {
+  font-family: var(--font-serif);
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}

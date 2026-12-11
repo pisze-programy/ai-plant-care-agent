@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Savia — All Screens Overview Gallery</title>
+  <link rel="stylesheet" href="./shared/tokens.css" />
+  <style>
+    body {
+      width: 1440px;
+      height: 1280px;
+      background: radial-gradient(circle at 18% 12%, #FFFFFF 0%, #F8F7F4 48%, #EFECE4 100%);
+      padding: 38px 48px 40px;
+      display: flex;
+      flex-direction: column;
+      gap: 28px;
+      overflow: hidden;
+    }
+
+    .gallery-header {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      padding-bottom: 18px;
+      border-bottom: 1px solid rgba(28, 27, 25, 0.08);
+    }
+
+    .brand-block {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .brand-kicker {
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: 1.1px;
+      text-transform: uppercase;
+      color: var(--sage-primary);
+    }
+
+    .brand-title {
+      font-family: var(--font-serif);
+      font-size: 38px;
+      font-weight: 600;
+      letter-spacing: -0.75px;
+      line-height: 1.05;
+      color: var(--ink-primary);
+    }
+
+    .brand-tagline {
+      font-size: 15px;
+      color: var(--ink-secondary);
+      margin-top: 2px;
+    }
+
+    .palette-bar {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 16px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.80);
+      -webkit-backdrop-filter: blur(20px) saturate(180%);
+      backdrop-filter: blur(20px) saturate(180%);
+      border: 1px solid rgba(255, 255, 255, 0.94);
+      box-shadow: 0 8px 24px rgba(28, 27, 25, 0.06), 0 0 0 0.5px rgba(28, 27, 25, 0.07);
+    }
+
+    .swatch-group {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .swatch {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      border: 1.5px solid rgba(28, 27, 25, 0.14);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5);
+    }
+
+    .palette-meta {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink-secondary);
+      padding-left: 6px;
+      border-left: 1px solid var(--divider);
+    }
+
+    /* Clean 4 x 2 Editorial Grid */
+    .screens-grid {
+      flex: 1;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      grid-template-rows: repeat(2, 1fr);
+      gap: 24px 34px;
+      align-items: center;
+      justify-items: center;
+    }
+
+    .screen-slot {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 11px;
+    }
+
+    .mini-iphone {
+      width: 242px;
+      height: 512px;
+      padding: 7px;
+      border-radius: 36px;
+      background: linear-gradient(155deg, #312F2D 0%, #1A1917 50%, #2D2B28 100%);
+      box-shadow:
+        0 20px 44px rgba(28, 27, 25, 0.14),
+        0 4px 12px rgba(28, 27, 25, 0.07),
+        inset 0 0 0 1px rgba(255, 255, 255, 0.18),
+        inset 0 0 0 2px rgba(0, 0, 0, 0.5);
+      overflow: hidden;
+    }
+
+    .mini-viewport {
+      width: 228px;
+      height: 498px;
+      border-radius: 29px;
+      overflow: hidden;
+      background: var(--canvas);
+    }
+
+    .mini-viewport img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .slot-caption {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--ink-primary);
+      letter-spacing: -0.1px;
+    }
+
+    .slot-num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 20px;
+      padding: 0 7px;
+      border-radius: 99px;
+      background: rgba(28, 27, 25, 0.07);
+      color: var(--ink-secondary);
+      font-size: 11px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+  </style>
+</head>
+<body>
+  <header class="gallery-header">
+    <div class="brand-block">
+      <div class="brand-kicker">Clean White iOS 26 Liquid Glass &middot; Warm Botanical Design</div>
+      <h1 class="brand-title">Savia &mdash; Calm AI Plant Care</h1>
+      <p class="brand-tagline">Show your plants. Savia handles the rest. &nbsp;&middot;&nbsp; EN &amp; PL</p>
+    </div>
+
+    <div class="palette-bar">
+      <div class="swatch-group">
+        <span class="swatch" style="background: #F8F7F4;"></span>
+        <span class="swatch" style="background: #2568B0;"></span>
+        <span class="swatch" style="background: #3F7354;"></span>
+        <span class="swatch" style="background: #C2593F;"></span>
+        <span class="swatch" style="background: #B87D23;"></span>
+      </div>
+      <div class="palette-meta">New York + SF Pro &middot; Warm Ceramic</div>
+    </div>
+  </header>
+
+  <main class="screens-grid">
+    <div class="screen-slot">
+      <div class="mini-iphone">
+        <div class="mini-viewport"><img src="../images/01-home-rooms.png" alt="My Plants Home" /></div>
+      </div>
+      <div class="slot-caption"><span class="slot-num">01</span>My Plants</div>
+    </div>
+
+    <div class="screen-slot">
+      <div class="mini-iphone">
+        <div class="mini-viewport"><img src="../images/02-chat-care.png" alt="Monstera Chat" /></div>
+      </div>
+      <div class="slot-caption"><span class="slot-num">02</span>Care Chat</div>
+    </div>
+
+    <div class="screen-slot">
+      <div class="mini-iphone">
+        <div class="mini-viewport"><img src="../images/03-camera-add-plant.png" alt="Camera Add Plant" /></div>
+      </div>
+      <div class="slot-caption"><span class="slot-num">03</span>Camera Add</div>
+    </div>
+
+    <div class="screen-slot">
+      <div class="mini-iphone">
+        <div class="mini-viewport"><img src="../images/04-plant-help.png" alt="Plant Help" /></div>
+      </div>
+      <div class="slot-caption"><span class="slot-num">04</span>Plant Help</div>
+    </div>
+
+    <div class="screen-slot">
+      <div class="mini-iphone">
+        <div class="mini-viewport"><img src="../images/05-room-journal.png" alt="Living Room Journal" /></div>
+      </div>
+      <div class="slot-caption"><span class="slot-num">05</span>Room Journal</div>
+    </div>
+
+    <div class="screen-slot">
+      <div class="mini-iphone">
+        <div class="mini-viewport"><img src="../images/06-settings.png" alt="Settings" /></div>
+      </div>
+      <div class="slot-caption"><span class="slot-num">06</span>Settings</div>
+    </div>
+
+    <div class="screen-slot">
+      <div class="mini-iphone">
+        <div class="mini-viewport"><img src="../images/07-language-sheet.png" alt="Language Picker Sheet" /></div>
+      </div>
+      <div class="slot-caption"><span class="slot-num">07</span>Language Picker</div>
+    </div>
+
+    <div class="screen-slot">
+      <div class="mini-iphone">
+        <div class="mini-viewport"><img src="../images/08-polish-chat.png" alt="Polish Chat" /></div>
+      </div>
+      <div class="slot-caption"><span class="slot-num">08</span>Polish Chat (PL)</div>
+    </div>
+  </main>
+</body>
+</html>

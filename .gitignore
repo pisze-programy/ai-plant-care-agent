@@ -1,0 +1,60 @@
+# macOS
+.DS_Store
+._*
+.AppleDouble
+.LSOverride
+Icon?
+
+# Xcode & SwiftPM
+DerivedData/
+*.xcuserstate
+xcuserdata/
+.swiftpm/
+.build/
+*.moved-aside
+*.xccheckout
+*.xcscmblueprint
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+*.xcresult/
+
+# Node, pnpm & Cloudflare Wrangler
+node_modules/
+.wrangler/
+.dev.vars
+.dev.vars.*
+.env
+.env.*
+!.env.example
+dist/
+coverage/
+.turbo/
+.vite/
+*.tsbuildinfo
+
+# Eval caches & temporary reports
+.promptfoo/
+evals/.promptfoo/
+evals/output/
+
+# Secrets, Certificates & Provisioning
+*.p8
+*.pem
+*.key
+*.p12
+*.mobileprovision
+*.certSigningRequest
+*.jks
+*.keystore
+
+# Temporary & Scratch Artifacts
+scratch/
+tmp/
+.tmp/
+*.log
+*.tmp
+*.bak
+*.swp
+*~

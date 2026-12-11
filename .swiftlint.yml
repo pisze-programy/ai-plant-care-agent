@@ -1,0 +1,102 @@
+# Savia SwiftLint Configuration (Swift 6 Strict Concurrency + Zero Dirty Hacks)
+
+included:
+  - ios
+  - Packages
+
+excluded:
+  - .build
+  - .swiftpm
+  - DerivedData
+  - node_modules
+  - backend
+  - evals
+  - docs
+  - "**/.build"
+  - "**/DerivedData"
+
+analyzer_rules:
+  - unused_import
+
+opt_in_rules:
+  - force_unwrapping
+  - implicitly_unwrapped_optional
+  - fatal_error_message
+  - empty_count
+  - redundant_nil_coalescing
+
+# Zero Dirty Hacks: ban !, try!, and as! completely
+force_unwrapping:
+  severity: error
+
+force_try:
+  severity: error
+
+force_cast:
+  severity: error
+
+implicitly_unwrapped_optional:
+  severity: error
+
+line_length:
+  warning: 130
+  error: 160
+  ignores_urls: true
+  ignores_comments: true
+
+type_body_length:
+  warning: 350
+  error: 500
+
+file_length:
+  warning: 600
+  error: 900
+
+function_body_length:
+  warning: 80
+  error: 120
+
+identifier_name:
+  min_length:
+    warning: 2
+    error: 1
+  excluded:
+    - id
+    - x
+    - y
+    - z
+    - i
+    - j
+    - ml
+    - cm
+    - oz
+
+custom_rules:
+  no_print_in_production:
+    name: "No print() in Production Code"
+    regex: '\b(?:Swift\.)?(?:print|debugPrint|dump)\s*\('
+    match_kinds:
+      - identifier
+    excluded: ".*(Tests|Preview|Debug).*\\.swift$"
+    message: "Do not leave print(), debugPrint(), or dump() calls in production Swift code."
+    severity: error
+
+  no_hardcoded_secrets:
+    name: "No Hardcoded Secrets or API Keys"
+    regex: '(AIza[0-9A-Za-z_-]{16,}|(?<![A-Za-z0-9_])sk-(?:proj-|live-|test-|ant-)?[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{16,}|xoxb-[0-9A-Za-z-]{10,}|BEGIN ([A-Z0-9 ]+ )?PRIVATE KEY)'
+    message: "Never hardcode API keys, private keys, or credentials in Swift sources."
+    severity: error
+
+  no_unchecked_sendable_hack:
+    name: "Avoid @unchecked Sendable"
+    regex: '@unchecked\s+Sendable'
+    excluded: ".*Tests\\.swift$"
+    message: "Use actor isolation or true Sendable value types instead of @unchecked Sendable."
+    severity: warning
+
+  no_arbitrary_task_sleep:
+    name: "Avoid Arbitrary Task.sleep"
+    regex: '\bTask\.sleep\s*\('
+    excluded: ".*Tests\\.swift$"
+    message: "Inject swift-clocks Clock dependency instead of calling Task.sleep directly."
+    severity: warning

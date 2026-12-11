@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Savia — 04 Plant Help</title>
+  <link rel="stylesheet" href="./shared/tokens.css" />
+  <link rel="stylesheet" href="./shared/ios-chrome.css" />
+  <style>
+    .chat-header-wrap {
+      padding: 4px 14px 8px;
+      z-index: 25;
+      flex-shrink: 0;
+    }
+
+    .chat-topbar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 6px 8px;
+      border-radius: 26px;
+      background: rgba(255, 255, 255, 0.82);
+      -webkit-backdrop-filter: var(--glass-blur);
+      backdrop-filter: var(--glass-blur);
+      border: 1px solid rgba(255, 255, 255, 0.94);
+      box-shadow: var(--glass-shadow), var(--glass-inset), 0 0 0 0.5px var(--glass-hairline);
+    }
+
+    .top-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: rgba(28, 27, 25, 0.05);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--ink-primary);
+      flex-shrink: 0;
+    }
+
+    .avatar-ring {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      overflow: hidden;
+      border: 1.5px solid rgba(184, 125, 35, 0.42);
+      flex-shrink: 0;
+    }
+
+    .chat-title-col {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .chat-title-col h1 {
+      font-family: var(--font-serif);
+      font-size: 17px;
+      font-weight: 600;
+      color: var(--ink-primary);
+      line-height: 1.15;
+    }
+
+    .chat-title-col p {
+      font-size: 11.5px;
+      color: var(--ink-secondary);
+      font-weight: 500;
+    }
+
+    .chat-feed {
+      flex: 1;
+      padding: 4px 16px 84px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      overflow: hidden;
+    }
+
+    /* Clean Side-by-Side Photo Comparison Card */
+    .compare-card {
+      background: var(--surface);
+      border-radius: 22px;
+      border: 1px solid rgba(28, 27, 25, 0.05);
+      box-shadow: var(--card-shadow);
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .compare-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--ink-primary);
+      padding: 0 2px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .compare-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 9px;
+    }
+
+    .cmp-item {
+      position: relative;
+      height: 118px;
+      border-radius: 14px;
+      overflow: hidden;
+      border: 1px solid rgba(28, 27, 25, 0.06);
+    }
+
+    .cmp-date {
+      position: absolute;
+      bottom: 7px;
+      left: 7px;
+      padding: 3px 8px;
+      border-radius: var(--r-pill);
+      font-size: 10.5px;
+      font-weight: 700;
+      color: var(--ink-primary);
+      background: rgba(255, 255, 255, 0.90);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .cmp-note {
+      font-size: 13px;
+      color: var(--ink-secondary);
+      line-height: 1.38;
+      padding: 0 2px;
+    }
+
+    /* Calm Diagnosis & Care Steps Card */
+    .help-card {
+      background: var(--surface);
+      border-radius: 24px;
+      border: 1px solid rgba(28, 27, 25, 0.06);
+      box-shadow: var(--card-shadow-lg);
+      padding: 14px 14px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+    }
+
+    .help-title {
+      font-family: var(--font-serif);
+      font-size: 19px;
+      font-weight: 600;
+      color: var(--ink-primary);
+      letter-spacing: -0.3px;
+      line-height: 1.2;
+    }
+
+    .reassure-note {
+      padding: 9px 11px;
+      border-radius: 14px;
+      background: var(--sage-tint);
+      border: 1px solid rgba(63, 115, 84, 0.14);
+      font-size: 12.5px;
+      color: var(--sage-primary);
+      line-height: 1.36;
+    }
+
+    .steps-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .step-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: 14px;
+      background: var(--canvas);
+      border: 1px solid rgba(28, 27, 25, 0.05);
+    }
+
+    .step-text {
+      font-size: 12.5px;
+      color: var(--ink-primary);
+      line-height: 1.32;
+      flex: 1;
+    }
+
+    .step-btn {
+      padding: 5px 10px;
+      border-radius: var(--r-pill);
+      font-size: 11px;
+      font-weight: 600;
+      background: var(--surface);
+      border: 1px solid rgba(28, 27, 25, 0.10);
+      color: var(--ink-primary);
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .step-btn.done {
+      background: var(--sage-primary);
+      border-color: var(--sage-primary);
+      color: #FFFFFF;
+    }
+
+    .step-btn.remind {
+      background: var(--water-tint);
+      border-color: rgba(37, 104, 176, 0.18);
+      color: var(--water-primary);
+    }
+
+    .rhs-footer {
+      padding-top: 7px;
+      border-top: 1px solid var(--divider);
+      font-size: 11px;
+      color: var(--ink-tertiary);
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    /* Clean Liquid Glass Composer */
+    .composer-wrap {
+      position: absolute;
+      left: 16px;
+      right: 16px;
+      bottom: 22px;
+      z-index: 45;
+    }
+
+    .composer-bar {
+      height: 50px;
+      padding: 5px 6px 5px 7px;
+      border-radius: var(--r-pill);
+      background: rgba(255, 255, 255, 0.86);
+      -webkit-backdrop-filter: blur(26px) saturate(190%);
+      backdrop-filter: blur(26px) saturate(190%);
+      border: 1px solid rgba(255, 255, 255, 0.94);
+      box-shadow: var(--glass-shadow), var(--glass-inset), 0 0 0 0.5px var(--glass-hairline);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .composer-plus {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      background: var(--surface-recessed);
+      color: var(--ink-primary);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .composer-placeholder {
+      flex: 1;
+      font-size: 14px;
+      color: var(--ink-tertiary);
+    }
+
+    .composer-send {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      background: var(--sage-primary);
+      color: #FFFFFF;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+  </style>
+</head>
+<body class="screen-stage">
+  <div class="ios-screen" id="app"></div>
+
+  <script src="./shared/botanical-art.js"></script>
+  <script>
+    const A = window.SaviaArt;
+    document.getElementById("app").innerHTML = `
+      ${A.statusBarHTML("9:41")}
+
+      <div class="chat-header-wrap">
+        <div class="chat-topbar">
+          <div class="top-btn">${A.icons.back(17)}</div>
+          <div class="avatar-ring">${A.fiddleLeafPhotoSVG("hlp-av", true)}</div>
+          <div class="chat-title-col">
+            <h1>Fiddle Leaf Fig</h1>
+            <p>Living Room</p>
+          </div>
+          <div class="top-btn">${A.icons.journal(15)}</div>
+        </div>
+      </div>
+
+      <div class="chat-feed">
+        <div class="compare-card">
+          <div class="compare-title">Your Ficus &middot; Nov 28 &rarr; Today</div>
+          <div class="compare-grid">
+            <div class="cmp-item">
+              ${A.healthyLeafCloseUpSVG("cmp-old")}
+              <span class="cmp-date">Nov 28</span>
+            </div>
+            <div class="cmp-item">
+              ${A.yellowingLeafCloseUpSVG("cmp-new")}
+              <span class="cmp-date">Today</span>
+            </div>
+          </div>
+          <div class="cmp-note">
+            The lower leaf edge has yellowed over the last two weeks while the soil stayed cool.
+          </div>
+        </div>
+
+        <div class="help-card">
+          <div class="help-title">Too much moisture &amp; winter light</div>
+
+          <div class="reassure-note">
+            Good news &mdash; your Monstera and Pothos in the Living Room look healthy, so it&rsquo;s not spreading.
+          </div>
+
+          <div class="steps-stack">
+            <div class="step-row">
+              <span class="step-text">1. Skip watering until top soil feels dry</span>
+              <span class="step-btn done">${A.icons.check(11)}Done</span>
+            </div>
+            <div class="step-row">
+              <span class="step-text">2. Empty saucer 10 min after watering</span>
+              <span class="step-btn">Mark done</span>
+            </div>
+            <div class="step-row">
+              <span class="step-text">3. Send a quick photo Dec 16</span>
+              <span class="step-btn remind">Remind me</span>
+            </div>
+          </div>
+
+          <div class="rhs-footer">
+            ${A.icons.leaf("none", "#8A857C", 13)}
+            <span>Care notes verified with RHS</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="bottom-glass-fade" style="height: 82px;"></div>
+      <div class="composer-wrap">
+        <div class="composer-bar">
+          <div class="composer-plus">${A.icons.plus(18)}</div>
+          <div class="composer-placeholder">Message Savia...</div>
+          <div class="composer-send">${A.icons.send(16)}</div>
+        </div>
+      </div>
+      <div class="home-indicator"></div>
+    `;
+  </script>
+</body>
+</html>

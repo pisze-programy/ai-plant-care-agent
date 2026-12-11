@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Savia — 07 Language Picker Sheet</title>
+  <link rel="stylesheet" href="./shared/tokens.css" />
+  <link rel="stylesheet" href="./shared/ios-chrome.css" />
+  <style>
+    /* Background Settings screen rendered calmly behind sheet */
+    .bg-settings {
+      position: absolute;
+      inset: 0;
+      padding: 62px 18px 104px;
+      display: flex;
+      flex-direction: column;
+      gap: 15px;
+      transform: scale(0.95);
+      transform-origin: top center;
+      opacity: 0.85;
+      pointer-events: none;
+    }
+
+    .bg-title {
+      font-family: var(--font-serif);
+      font-size: 32px;
+      font-weight: 600;
+      color: var(--ink-primary);
+    }
+
+    .bg-card {
+      background: var(--surface);
+      border-radius: 22px;
+      padding: 14px;
+      border: 1px solid rgba(28, 27, 25, 0.05);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .bg-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 14px;
+      color: var(--ink-secondary);
+    }
+
+    /* Dimmed translucent scrim */
+    .sheet-scrim {
+      position: absolute;
+      inset: 0;
+      background: rgba(28, 27, 25, 0.24);
+      -webkit-backdrop-filter: blur(5px);
+      backdrop-filter: blur(5px);
+      z-index: 30;
+    }
+
+    /* Native iOS 26 Liquid Glass Language Picker Sheet (Medium Detent) */
+    .lang-sheet {
+      position: absolute;
+      left: 10px;
+      right: 10px;
+      bottom: 18px;
+      top: 346px;
+      z-index: 45;
+      border-radius: 34px;
+      padding: 12px 18px 24px;
+      background: rgba(250, 249, 246, 0.90);
+      -webkit-backdrop-filter: blur(32px) saturate(190%);
+      backdrop-filter: blur(32px) saturate(190%);
+      border: 1px solid rgba(255, 255, 255, 0.96);
+      box-shadow:
+        0 24px 56px rgba(28, 27, 25, 0.20),
+        inset 0 1px 0 rgba(255, 255, 255, 0.98),
+        0 0 0 0.5px rgba(28, 27, 25, 0.08);
+      display: flex;
+      flex-direction: column;
+      gap: 15px;
+    }
+
+    .sheet-handle {
+      width: 38px;
+      height: 4.5px;
+      border-radius: 99px;
+      background: rgba(28, 27, 25, 0.16);
+      margin: 0 auto 2px;
+    }
+
+    .sheet-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .sheet-head h1 {
+      font-family: var(--font-serif);
+      font-size: 23px;
+      font-weight: 600;
+      letter-spacing: -0.4px;
+      color: var(--ink-primary);
+    }
+
+    .close-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: rgba(28, 27, 25, 0.07);
+      color: var(--ink-secondary);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* Searchable Native iOS Input (Scales to 30+ languages) */
+    .search-field {
+      height: 42px;
+      padding: 0 14px;
+      border-radius: var(--r-pill);
+      background: rgba(255, 255, 255, 0.85);
+      border: 1px solid rgba(28, 27, 25, 0.08);
+      box-shadow: inset 0 1px 2px rgba(28, 27, 25, 0.03);
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      color: var(--ink-tertiary);
+      font-size: 14px;
+    }
+
+    .lang-list {
+      background: var(--surface);
+      border-radius: 22px;
+      border: 1px solid rgba(28, 27, 25, 0.06);
+      box-shadow: var(--card-shadow);
+      overflow: hidden;
+    }
+
+    .lang-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 16px;
+    }
+
+    .lang-row + .lang-row {
+      border-top: 1px solid var(--divider);
+    }
+
+    .lang-row.selected {
+      background: rgba(235, 244, 238, 0.45);
+    }
+
+    .lang-native {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--ink-primary);
+      line-height: 1.2;
+    }
+
+    .lang-en {
+      font-size: 12.5px;
+      color: var(--ink-secondary);
+      margin-top: 2px;
+    }
+
+    .check-circle {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: var(--sage-primary);
+      color: #FFFFFF;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .helper-copy {
+      font-size: 13px;
+      color: var(--ink-secondary);
+      line-height: 1.42;
+      padding: 0 6px;
+    }
+
+    .scale-note {
+      margin-top: auto;
+      text-align: center;
+      font-size: 12px;
+      color: var(--ink-tertiary);
+      padding-bottom: 6px;
+    }
+  </style>
+</head>
+<body class="screen-stage">
+  <div class="ios-screen" id="app"></div>
+
+  <script src="./shared/botanical-art.js"></script>
+  <script>
+    const A = window.SaviaArt;
+    document.getElementById("app").innerHTML = `
+      ${A.statusBarHTML("9:41")}
+
+      <div class="bg-settings">
+        <div class="bg-title">Settings</div>
+        <div class="bg-card">
+          <div class="bg-row"><strong style="color:var(--ink-primary);">Krystian B.</strong><span>Cloud backup on</span></div>
+        </div>
+        <div class="bg-card">
+          <div class="bg-row"><strong style="color:var(--ink-primary);">Language</strong><span>English</span></div>
+          <div class="bg-row"><strong style="color:var(--ink-primary);">Reminders</strong><span>Daily &middot; 8:30 AM</span></div>
+          <div class="bg-row"><strong style="color:var(--ink-primary);">Quiet Hours</strong><span>10:00 PM &ndash; 8:00 AM</span></div>
+          <div class="bg-row"><strong style="color:var(--ink-primary);">Measurement Units</strong><span>Metric (ml, cm)</span></div>
+        </div>
+      </div>
+
+      <div class="sheet-scrim"></div>
+
+      <div class="lang-sheet">
+        <div class="sheet-handle"></div>
+
+        <div class="sheet-head">
+          <h1>App Language</h1>
+          <div class="close-btn">${A.icons.close(14)}</div>
+        </div>
+
+        <div class="search-field">
+          ${A.icons.search(16)}
+          <span>Search languages...</span>
+        </div>
+
+        <div class="lang-list">
+          <div class="lang-row selected">
+            <div>
+              <div class="lang-native">English</div>
+              <div class="lang-en">English</div>
+            </div>
+            <div class="check-circle">${A.icons.check(14)}</div>
+          </div>
+
+          <div class="lang-row">
+            <div>
+              <div class="lang-native">Polski</div>
+              <div class="lang-en">Polish</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="helper-copy">
+          Switches menus and Savia&rsquo;s replies right away.
+        </div>
+
+        <div class="scale-note">
+          New languages appear automatically here as Savia grows.
+        </div>
+      </div>
+
+      <div class="home-indicator"></div>
+    `;
+  </script>
+</body>
+</html>

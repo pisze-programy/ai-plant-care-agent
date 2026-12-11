@@ -1,0 +1,23 @@
+{
+  "name": "savia-plant-tracker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "eval:unit": "vitest run evals/graders/deterministic.test.ts evals/graders/live_harness_audit.test.ts",
+    "eval:chaos": "vitest run evals/chaos/durable_chaos.test.ts",
+    "eval:compaction": "vitest run evals/compaction/compaction_replay.test.ts",
+    "eval:smoke": "tsx evals/runner.ts --dataset smoke",
+    "eval:golden": "tsx evals/runner.ts --dataset golden",
+    "eval:ab": "tsx evals/ab_scorecard.ts",
+    "eval:typecheck": "tsc --noEmit -p evals/tsconfig.json"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261209.1",
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12",
+    "zod": "^4.6.7"
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "name": "@savia/evals",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "unit": "vitest run graders/deterministic.test.ts graders/live_harness_audit.test.ts",
+    "chaos": "vitest run chaos/durable_chaos.test.ts",
+    "compaction": "vitest run compaction/compaction_replay.test.ts",
+    "smoke": "tsx runner.ts --dataset smoke",
+    "golden": "tsx runner.ts --dataset golden",
+    "ab": "tsx ab_scorecard.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261209.1",
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12"
+  }
+}

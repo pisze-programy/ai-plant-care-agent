@@ -1,0 +1,33 @@
+name = "savia-backend"
+main = "src/index.ts"
+compatibility_date = "2026-08-15"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "savia-db"
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
+[[r2_buckets]]
+binding = "PHOTOS_BUCKET"
+bucket_name = "savia-photos"
+
+[[kv_namespaces]]
+binding = "FLAGS_KV"
+id = "00000000000000000000000000000000"
+
+[triggers]
+crons = ["*/15 * * * *", "0 * * * *"]
+
+[vars]
+LLM_GATEWAY_MODE = "mock"
+AUTH_VERIFIER_MODE = "mock"
+APNS_MODE = "mock"
+STOREKIT_VERIFIER_MODE = "mock"
+AI_DAILY_BUDGET_USD = "5.00"
+APPLE_BUNDLE_ID = "com.piszeprogramy.savia"
+APPLE_TEAM_ID = "TEAM000000"
+APPLE_KEY_ID = "KEY0000000"
+APNS_KEY_ID = "APNS000000"
+APNS_ENVIRONMENT = "sandbox"
+STOREKIT_ENVIRONMENT = "Sandbox"

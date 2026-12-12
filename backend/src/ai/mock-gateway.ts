@@ -638,7 +638,9 @@ export class MockBotanicalLLMGateway implements LLMGateway {
     const reportsYellowingOrDrooping =
       /(?:yellow(?:ing)?|turning yellow|drooping|dropping leaves|żółkn|opadaj)/i.test(lowerMsg);
     const mentionsSoilState =
-      /(?:wet|soggy|damp|dry|musty|cool|mokr|wilgotn|such|przelan)/i.test(lowerMsg);
+      /(?:\bcool(?:,\s*|\s+(?:and\s+)?)(?:wet|damp|soggy|soil|roots|pot)\b|\b(?:soil|roots|pot)\s+(?:is|are|feels?|stays?|still\s+feels?)\s+cool\b|\b(?:wet|soggy|damp|dry(?:ing)?|dried|musty|sour)\b|\bmokr[a-ząćęłńóśźż]*|\bwilgotn(?:y|a|e|ą|ej|ego|ym|ych)(?![a-ząćęłńóśźż])|\bsuch[a-ząćęłńóśźż]*|\bprzelan[a-ząćęłńóśźż]*|\bchłodn[a-ząćęłńóśźż]*(?:,\s*|\s+i\s+|\s+)(?:mokr|wilgotn(?:y|a|e|ą|ej|ego|ym|ych)|podłoż|ziemi|korzeni)|\b(?:ziemia|podłoże)\s+(?:jest|bywa|wciąż\s+jest)\s+chłodn)/i.test(
+        lowerMsg,
+      );
     const mentionsDrainage = /(?:drainage|no hole|odpływ|bez dziur)/i.test(lowerMsg);
     const mentionsMultipleWeeksOrPhotos =
       /(?:3 week|3 tygodni|two week|dwóch tygodni|two photo|dwóch zdję|obu zdję|last two|compare|porównaj)/i.test(

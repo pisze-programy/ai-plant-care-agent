@@ -2,6 +2,7 @@ import CoreDomain
 import CorePersistence
 import CoreSync
 import Foundation
+import OSLog
 
 /// Parsed payload from an interactive morning notification response.
 public struct NotificationActionPayload: Equatable, Hashable, Sendable {
@@ -37,6 +38,7 @@ public enum NotificationActionOutcome: Equatable, Sendable {
 /// Handles morning check-in notification taps (`Watered`, `Still damp`, `Remind later`).
 /// Calls `APIClient.logCareAction` online and falls back to queueing in `CorePersistence` offline.
 public struct ActionNotificationHandler: Sendable {
+    private static let logger = Logger(subsystem: "com.piszeprogramy.savia", category: "notifications")
     private let apiClient: APIClient
     private let databaseClient: DatabaseClient
     private let snoozeDurationMs: Int64
@@ -107,15 +109,11 @@ public struct ActionNotificationHandler: Sendable {
             idempotencyKey: idempotencyKey
         )
 
+        let response: CareActionLogResponse
         do {
-            let response = try await apiClient.logCareAction(request)
-            try? await databaseClient.upsertCareAction(response.careAction)
-            if let updatedPlant = response.updatedPlant {
-                try? await databaseClient.upsertPlant(updatedPlant)
-            }
-            return .loggedOnline(response.careAction)
+            response = try await apiClient.logCareAction(request)
         } catch {
-            // Queue silently in SQLite when offline or unreachable so user taps are never lost.
+            // Queue in SQLite when offline or unreachable so user taps are never lost.
             let encoded = try JSONEncoder().encode(request)
             let payloadJson = String(data: encoded, encoding: .utf8) ?? "{}"
             let queueItem = OfflineQueueItem(
@@ -128,6 +126,19 @@ public struct ActionNotificationHandler: Sendable {
             try await databaseClient.enqueueOfflineItem(queueItem)
             return .queuedOffline(queueItem)
         }
+
+        do {
+            if let updatedPlant = response.updatedPlant {
+                try await databaseClient.upsertPlant(updatedPlant)
+            }
+            try await databaseClient.upsertCareAction(response.careAction)
+        } catch {
+            Self.logger.error(
+                "Failed to persist online care action locally: \(error.localizedDescription, privacy: .public)"
+            )
+            throw SaviaError.persistenceFailure(reason: error.localizedDescription)
+        }
+        return .loggedOnline(response.careAction)
     }
 
     private static func formatWaterSummary(

@@ -186,12 +186,6 @@ extension MockAPIClient {
 
         let chips = [
             ActionChip(
-                id: "clar-photo",
-                title: language == .pl ? "Wyślij zdjęcie" : "Send photo",
-                kind: .sendPhoto,
-                plantId: plant.id
-            ),
-            ActionChip(
                 id: "clar-damp",
                 title: language == .pl ? "Ziemia wilgotna" : "Still damp",
                 kind: .soilStillDamp,
@@ -239,6 +233,7 @@ extension MockAPIClient {
                 : "Empty any standing water from the cachepot saucer"
         }
 
+        let clearGlass = unit == .imperial ? "12 in" : "30 cm"
         let card = ActionCard(
             id: "card-diagnosis-\(plant.id)",
             kind: .diagnosisPlan,
@@ -260,8 +255,10 @@ extension MockAPIClient {
                 DiagnosisStep(
                     id: "step-3",
                     title: language == .pl
-                        ? "Przestaw doniczkę bliżej jasnego okna z dala od przeciągu"
-                        : "Move the pot closer to a bright window away from drafts"
+                        ? "Przenieś doniczkę w jaśniejsze, rozproszone światło, "
+                            + "zachowując co najmniej \(clearGlass) odstępu od zimnej szyby i przeciągów"
+                        : "Move into brighter indirect light, "
+                            + "staying at least \(clearGlass) clear of cold winter glass and drafts"
                 )
             ],
             sourceAttribution: language == .pl ? "Wskazówki potwierdzone przez RHS" : "Care notes verified with RHS",
@@ -292,11 +289,24 @@ extension MockAPIClient {
         language: AppLanguage,
         unit: MeasurementUnit
     ) -> ChatTurnResponse {
+        let nowMs = currentEpochMs()
         let fallback = BotanicalCareProfile(potMaterial: .terracotta, waterVolumeMl: 45, baseCheckIntervalDays: 16)
         let profile = plant.careProfile ?? fallback
         let volumeMl = profile.waterVolumeMl ?? 45
         let formattedVolume = unit.formatVolume(ml: volumeMl, language: language)
         let potPhrase = MockBotanicalParser.localizedPotPhrase(profile.potMaterial, language: language)
+
+        let wasWateredToday = plant.lastWateredAt.map { nowMs - $0 < 86_400_000 } ?? false
+        if wasWateredToday {
+            let days = profile.baseCheckIntervalDays
+            let reply = language == .pl
+                ? "Podlewanie dla \(plant.nickname) zostało już dziś zapisane. "
+                    + "Pozwól podłożu całkiem wyschnąć — odezwę się za \(days) dni."
+                : "Watering for your \(plant.nickname) is already logged today. "
+                    + "Let the soil dry completely — I will check back in \(days) days."
+            let chips = makePostWateringFollowUpChips(plantId: plant.id, intervalDays: days, language: language)
+            return makeChatResponse(threadId: request.threadId ?? "thread-\(plant.id)", content: reply, quickChips: chips)
+        }
 
         let reply = language == .pl
             ? "Twoja kompaktowa \(plant.nickname) w \(potPhrase) potrzebuje bardzo oszczędnego podlewania — "
@@ -310,8 +320,7 @@ extension MockAPIClient {
             plantId: plant.id,
             volumeMl: volumeMl,
             formattedVolume: formattedVolume,
-            language: language,
-            includePhotoChip: false
+            language: language
         )
         return makeChatResponse(threadId: request.threadId ?? "thread-\(plant.id)", content: reply, quickChips: chips)
     }
@@ -322,8 +331,15 @@ extension MockAPIClient {
         language: AppLanguage,
         unit: MeasurementUnit
     ) -> ChatTurnResponse {
+        let nowMs = currentEpochMs()
         let profile = plant.careProfile ?? BotanicalCareProfile()
-        if !plant.canQuickWater || profile.waterVolumeMl == nil {
+        let isPausedForRecovery = plant.healthStatus == .watch
+            || plant.healthStatus == .urgent
+            || profile.activeRecoveryPlan != nil
+            || profile.waterVolumeMl == nil
+            || (plant.pausedUntil.map { $0 > nowMs } ?? false)
+
+        if isPausedForRecovery {
             let reply = language == .pl
                 ? "Podlewanie dla \(plant.nickname) jest obecnie wstrzymane podczas regeneracji. "
                     + "Sprawdź proszę wilgotność ziemi zanim podlejesz."
@@ -332,18 +348,37 @@ extension MockAPIClient {
             return makeChatResponse(threadId: request.threadId ?? "thread-\(plant.id)", content: reply)
         }
 
+        let intervalDays = profile.baseCheckIntervalDays
+        let wasWateredToday = plant.lastWateredAt.map { nowMs - $0 < 86_400_000 } ?? false
+        let mentionsNewLeaf = isNewLeafTurn(request.message.lowercased())
+
+        if wasWateredToday {
+            return makeWateredTodayAdviceResponse(
+                request: request,
+                plant: plant,
+                intervalDays: intervalDays,
+                mentionsNewLeaf: mentionsNewLeaf,
+                language: language
+            )
+        }
+
         let volumeMl = profile.waterVolumeMl ?? 220
         let formattedVolume = unit.formatVolume(ml: volumeMl, language: language)
         let checkDepth = unit.formatDepth(cm: 3.0, language: language)
         let canopyLabel = MockBotanicalParser.localizedCanopyAdjective(profile.canopySize, language: language)
         let potPhrase = MockBotanicalParser.localizedPotPhrase(profile.potMaterial, language: language)
 
-        let reply = language == .pl
-            ? "Twoja \(canopyLabel) \(plant.nickname) w \(potPhrase) chętnie przyjmie dziś około \(formattedVolume) wody, "
-                + "jeśli górne \(checkDepth) ziemi jest już suche w dotyku. Kolejne przypomnienie ustawiłam za "
-                + "\(profile.baseCheckIntervalDays) dni."
-            : "Your \(canopyLabel) \(plant.nickname) in a \(potPhrase) is ready for about \(formattedVolume) today "
-                + "if the top \(checkDepth) of soil feels dry. I will check back in \(profile.baseCheckIntervalDays) days."
+        let reply: String
+        if !request.attachedPhotoIds.isEmpty && mentionsNewLeaf {
+            reply = newLeafReplyText(plant: plant, intervalDays: intervalDays, language: language)
+        } else {
+            reply = language == .pl
+                ? "Twoja \(canopyLabel) \(plant.nickname) w \(potPhrase) chętnie przyjmie dziś około \(formattedVolume) wody, "
+                    + "jeśli górne \(checkDepth) ziemi jest już suche w dotyku. Kolejne przypomnienie ustawiłam za "
+                    + "\(intervalDays) dni."
+                : "Your \(canopyLabel) \(plant.nickname) in a \(potPhrase) is ready for about \(formattedVolume) today "
+                    + "if the top \(checkDepth) of soil feels dry. I will check back in \(intervalDays) days."
+        }
 
         let auditId = "audit-\(UUID().uuidString.lowercased())"
         audits[auditId] = AuditEntry(auditId: auditId, actionId: nil, previousPlant: plant, language: language, undone: false)
@@ -351,12 +386,11 @@ extension MockAPIClient {
             plantId: plant.id,
             volumeMl: volumeMl,
             formattedVolume: formattedVolume,
-            language: language,
-            includePhotoChip: true
+            language: language
         )
         let quietText = language == .pl
-            ? "Przypomnienie: za \(profile.baseCheckIntervalDays) dni"
-            : "Reminder set · in \(profile.baseCheckIntervalDays) days"
+            ? "Przypomnienie: za \(intervalDays) dni"
+            : "Reminder set · in \(intervalDays) days"
 
         return makeChatResponse(
             threadId: request.threadId ?? "thread-\(plant.id)",
@@ -364,5 +398,43 @@ extension MockAPIClient {
             quickChips: chips,
             quietChanges: [QuietChangeReference(auditId: auditId, summaryText: quietText, plantId: plant.id)]
         )
+    }
+
+    private func makeWateredTodayAdviceResponse(
+        request: ChatTurnRequest,
+        plant: PlantRecord,
+        intervalDays: Int,
+        mentionsNewLeaf: Bool,
+        language: AppLanguage
+    ) -> ChatTurnResponse {
+        let reply: String
+        if !request.attachedPhotoIds.isEmpty || mentionsNewLeaf {
+            reply = newLeafReplyText(plant: plant, intervalDays: intervalDays, language: language)
+        } else {
+            reply = language == .pl
+                ? "Podlewanie dla \(plant.nickname) zostało już dziś zapisane. Ziemia ma teraz "
+                    + "wystarczająco wilgoci — przypomnę o kolejnym sprawdzeniu za \(intervalDays) dni."
+                : "Watering for your \(plant.nickname) is already logged today. The soil has plenty "
+                    + "of moisture for now — I will check back in \(intervalDays) days."
+        }
+        let chips = makePostWateringFollowUpChips(plantId: plant.id, intervalDays: intervalDays, language: language)
+        return makeChatResponse(threadId: request.threadId ?? "thread-\(plant.id)", content: reply, quickChips: chips)
+    }
+
+    private func isNewLeafTurn(_ lowered: String) -> Bool {
+        lowered.contains("new leaf")
+            || lowered.contains("unfurl")
+            || lowered.contains("nowy liść")
+            || lowered.contains("nowy lisc")
+            || lowered.contains("rozwija")
+    }
+
+    private func newLeafReplyText(plant: PlantRecord, intervalDays: Int, language: AppLanguage) -> String {
+        let plantAccusative = plant.nickname.lowercased() == "monstera" ? "Monsterę" : plant.nickname
+        return language == .pl
+            ? "Ten nowy liść wygląda pięknie i zdrowo. Postaw \(plantAccusative) w łagodnym "
+                + "porannym świetle, aż liść całkiem się rozwinie — odezwę się za \(intervalDays) dni."
+            : "That new leaf looks bright and healthy. Keep your \(plant.nickname) in gentle "
+                + "morning light while it unfurls — I will check back in \(intervalDays) days."
     }
 }

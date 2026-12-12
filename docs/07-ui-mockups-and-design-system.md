@@ -33,7 +33,10 @@ Do not invent custom colors inside feature views.
 | `glass.hairline` | `rgba(28, 27, 25, 0.08)` | Outer hairline rim around floating glass elements. |
 | `ink.primary` | `#1C1B19` | Headlines, plant names, chat text, and primary labels. |
 | `ink.secondary` | `#5E5A53` | Subtitles, care dates, quiet notes, and inactive tabs. |
-| `ink.tertiary` | `#8A857C` | Date kickers, search placeholders, and footer links. |
+| `ink.tertiary` | ~~`#8A857C`~~ `#736E66` | Captions, dates, and footer links meeting WCAG AA contrast. |
+| `ochre.text` | `#8F6115` | WCAG AA text color for recovering plant status labels. |
+| `terracotta.text` | `#A94A33` | WCAG AA text color for destructive actions and error alerts. |
+| `sage.text` | `#325E44` | WCAG AA text color for confidence labels and inline links. |
 | `water.primary` | `#2568B0` | Primary watering buttons, active water chips, and inline links. |
 | `water.pressed` | `#1E5693` | Pressed state for primary cobalt controls. |
 | `water.tint` | `#EAF2FB` | Soft fill for quick water buttons and damp-soil chips. |
@@ -252,3 +255,20 @@ node docs/mockups/html/render.mjs
 - Organize Settings into `Account`, `Preferences` (`Language`, `Reminders`, `Quiet Hours`, `Measurement Units`), and `Your Data`.
 - Show `Export Plant Journal`, `Delete Account & Data`, and the minimal `Savia 1.0 · Privacy · Terms` footer.
 - Open the translucent Liquid Glass `App Language` sheet with a search field and checkmark selection when tapping `Language`.
+
+---
+
+## 10. iOS 26 Editorial Refinements
+
+This section records final SwiftUI refinements verified against iOS 26.5 Simulator builds.
+
+- Replace all procedural SwiftUI `Canvas` plant illustrations with 14 bundled editorial photographs in `SaviaPhoto`.
+- Apply `tightCrop: true` on plant thumbnails of `56 pt` or smaller so leaves fill the frame.
+- Split Home alerts into a water-due card and a separate `Keeping an eye on` card for recovering plants.
+- Show each plant once on Home and add an inline `shown above` note inside its room card.
+- Omit `Everything else is happy.` when the `Keeping an eye on` card appears below the water card.
+- Add a push-navigated full-bleed Plant Detail view with a three-column facts row and a Swift Charts Rhythm graph.
+- Annotate each Rhythm bar with tabular day labels and highlight the latest watering interval in Cobalt (`#2568B0`).
+- Use `ochre.text` (`#8F6115`), `terracotta.text` (`#A94A33`), `sage.text` (`#325E44`), and `ink.tertiary` (`#736E66`) for WCAG AA legibility.
+- Render Savia chat replies uncarded on `#F8F7F4` and suppress redundant post-watering or photo chips.
+- Present `Export Care Journal` and `Delete All Data` (when signed out) inside native inset-grouped Settings.

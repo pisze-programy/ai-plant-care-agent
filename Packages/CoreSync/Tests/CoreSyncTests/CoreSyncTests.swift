@@ -226,8 +226,9 @@ struct CoreSyncTests {
                 measurementUnit: .metric
             )
         )
-        #expect(monsteraReply.assistantMessage.contentText.contains("500 ml"))
-        #expect(monsteraReply.assistantMessage.contentText.contains("8 days"))
+        #expect(monsteraReply.assistantMessage.contentText.contains("490 ml"))
+        #expect(monsteraReply.assistantMessage.contentText.contains("9 days"))
+        #expect(!monsteraReply.quickChips.contains { $0.kind == .sendPhoto })
 
         let succulentReply = try await client.sendChatTurn(
             ChatTurnRequest(
@@ -252,6 +253,7 @@ struct CoreSyncTests {
         )
         #expect(ficusReply.actionCards.count == 1)
         #expect(ficusReply.actionCards[0].steps.count == 3)
+        #expect(ficusReply.actionCards[0].steps[2].title.contains("30 cm"))
         #expect(ficusReply.actionCards[0].comparison != nil)
         #expect(ficusReply.actionCards[0].sourceAttribution == "Wskazówki potwierdzone przez RHS")
     }
@@ -545,5 +547,39 @@ extension CoreSyncTests {
         )
         let pluralText = pluralPl.assistantMessage.contentText
         #expect(pluralText.contains("dla 3 roślin") || pluralText.contains("dla 2 roślin"))
+    }
+
+    @Test("MockAPIClient omits water, soil, and sendPhoto chips after watering today")
+    func mockAPIClientPostWateringChipSuppression() async throws {
+        let client = MockAPIClient.makeClient()
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+
+        _ = try await client.logCareAction(
+            CareActionLogRequest(
+                plantId: MockBotanicalSeed.monsteraId,
+                roomId: MockBotanicalSeed.livingRoomId,
+                actionType: .water,
+                amountMl: 490,
+                source: .chatChip,
+                performedAt: nowMs
+            )
+        )
+
+        let followUpPL = try await client.sendChatTurn(
+            ChatTurnRequest(
+                plantId: MockBotanicalSeed.monsteraId,
+                message: "Zobacz, rozwija się nowy liść!",
+                attachedPhotoIds: ["photo-monstera-newleaf"],
+                language: .pl,
+                measurementUnit: .metric
+            )
+        )
+        #expect(followUpPL.assistantMessage.contentText.contains("Postaw Monsterę"))
+        #expect(followUpPL.assistantMessage.contentText.contains("9 dni"))
+        #expect(!followUpPL.quickChips.contains { $0.kind == .logWater })
+        #expect(!followUpPL.quickChips.contains { $0.kind == .soilStillDamp || $0.kind == .soilDry })
+        #expect(!followUpPL.quickChips.contains { $0.kind == .sendPhoto })
+        #expect(followUpPL.quickChips.count <= 2)
+        #expect(followUpPL.quickChips.first?.kind == .snoozeCheck)
     }
 }

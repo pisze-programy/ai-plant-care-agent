@@ -200,7 +200,7 @@ struct CoreNotificationsTests {
             actionIdentifier: NotificationIdentifiers.actionWatered,
             plantId: MockBotanicalSeed.monsteraId,
             roomId: MockBotanicalSeed.livingRoomId,
-            amountMl: 500,
+            amountMl: 490,
             occurredAtMs: nowMs
         )
 
@@ -215,7 +215,15 @@ struct CoreNotificationsTests {
         let pendingQueue = try await dbClient.fetchPendingOfflineItems()
         #expect(pendingQueue.count == 1)
 
-        // 2. Online API client logs directly.
+        // 2. Online API client logs directly and persists into local SQLite cleanly.
+        try await dbClient.upsertUser(MockBotanicalSeed.makeDefaultUser(nowMs: nowMs))
+        for room in MockBotanicalSeed.makeDefaultRooms(nowMs: nowMs) {
+            try await dbClient.upsertRoom(room)
+        }
+        for plant in MockBotanicalSeed.makeDefaultPlants(nowMs: nowMs) {
+            try await dbClient.upsertPlant(plant)
+        }
+
         let onlineHandler = ActionNotificationHandler(
             apiClient: MockAPIClient.makeClient(),
             databaseClient: dbClient
@@ -223,13 +231,28 @@ struct CoreNotificationsTests {
         let onlineOutcome = try await onlineHandler.handle(waterTap, language: .pl, unit: .metric)
         if case .loggedOnline(let record) = onlineOutcome {
             #expect(record.plantId == MockBotanicalSeed.monsteraId)
-            #expect(record.amountMl == 500)
+            #expect(record.amountMl == 490)
             #expect(record.source == .notificationAction)
+            let persistedActions = try await dbClient.fetchCareActions(record.plantId, nil, 10)
+            #expect(persistedActions.contains { $0.id == record.id })
         } else {
             Issue.record("Expected online tap to log care action immediately")
         }
 
-        // 3. Remind later snoozes by 4 hours.
+        // 3. Persistence errors after online log propagate instead of being silently swallowed.
+        var failingDB = dbClient
+        failingDB.upsertCareAction = { _ in
+            throw SaviaError.persistenceFailure(reason: "disk full")
+        }
+        let failingDBHandler = ActionNotificationHandler(
+            apiClient: MockAPIClient.makeClient(),
+            databaseClient: failingDB
+        )
+        await #expect(throws: SaviaError.self) {
+            _ = try await failingDBHandler.handle(waterTap, language: .en, unit: .metric)
+        }
+
+        // 4. Remind later snoozes by 4 hours.
         let snoozeTap = NotificationActionPayload(
             actionIdentifier: NotificationIdentifiers.actionRemindLater,
             plantId: MockBotanicalSeed.monsteraId,

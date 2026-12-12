@@ -78,7 +78,10 @@ extension MockAPIClient {
                 || MockBotanicalParser.matchesPlant(plant, inClause: waterClause)
             guard isSelectedForWater else { continue }
 
-            guard plant.canQuickWater, let volumeMl = plant.careProfile?.waterVolumeMl else {
+            if let lastWateredAt = plant.lastWateredAt, nowMs - lastWateredAt < 86_400_000 {
+                continue
+            }
+            guard plant.canQuickWater(nowMs: nowMs), let volumeMl = plant.careProfile?.waterVolumeMl else {
                 skippedPausedNames.append(plant.nickname)
                 continue
             }
@@ -315,10 +318,9 @@ extension MockAPIClient {
         plantId: String,
         volumeMl: Int,
         formattedVolume: String,
-        language: AppLanguage,
-        includePhotoChip: Bool
+        language: AppLanguage
     ) -> [ActionChip] {
-        var chips = [
+        [
             ActionChip(
                 id: "chip-water-\(plantId)",
                 title: language == .pl ? "Podlano \(formattedVolume)" : "Watered \(formattedVolume)",
@@ -333,17 +335,21 @@ extension MockAPIClient {
                 plantId: plantId
             )
         ]
-        if includePhotoChip {
-            chips.append(
-                ActionChip(
-                    id: "chip-photo-\(plantId)",
-                    title: language == .pl ? "Wyślij zdjęcie" : "Send photo",
-                    kind: .sendPhoto,
-                    plantId: plantId
-                )
+    }
+
+    func makePostWateringFollowUpChips(
+        plantId: String,
+        intervalDays: Int,
+        language: AppLanguage
+    ) -> [ActionChip] {
+        [
+            ActionChip(
+                id: "chip-remind-\(plantId)",
+                title: language == .pl ? "Przypomnij za \(intervalDays) dni" : "Remind me in \(intervalDays) days",
+                kind: .snoozeCheck,
+                plantId: plantId
             )
-        }
-        return chips
+        ]
     }
 
     func makeChatResponse(

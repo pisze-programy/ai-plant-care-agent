@@ -183,4 +183,44 @@ struct CoreDomainTests {
         )
         #expect(watchedPlant.canQuickWater == false)
     }
+
+    @Test("PlantRecord.canQuickWater(nowMs:) blocks same-day re-watering and active pause windows")
+    func sameDayWateringAndPauseWindowSafety() {
+        let now: Int64 = 1_765_483_200_000
+        let wateredTwoHoursAgo = PlantRecord(
+            id: "p5",
+            userId: "u1",
+            nickname: "Monstera",
+            careProfile: BotanicalCareProfile(waterVolumeMl: 490, baseCheckIntervalDays: 9),
+            healthStatus: .healthy,
+            lastWateredAt: now - 2 * 3_600_000,
+            createdAt: now - 86_400_000 * 30,
+            updatedAt: now
+        )
+        #expect(wateredTwoHoursAgo.canQuickWater(nowMs: now) == false)
+
+        let wateredNineDaysAgo = PlantRecord(
+            id: "p6",
+            userId: "u1",
+            nickname: "Monstera",
+            careProfile: BotanicalCareProfile(waterVolumeMl: 490, baseCheckIntervalDays: 9),
+            healthStatus: .actionNeeded,
+            lastWateredAt: now - 9 * 86_400_000,
+            createdAt: now - 86_400_000 * 30,
+            updatedAt: now
+        )
+        #expect(wateredNineDaysAgo.canQuickWater(nowMs: now) == true)
+
+        let pausedUntilTomorrow = PlantRecord(
+            id: "p7",
+            userId: "u1",
+            nickname: "Monstera",
+            careProfile: BotanicalCareProfile(waterVolumeMl: 490, baseCheckIntervalDays: 9),
+            healthStatus: .healthy,
+            pausedUntil: now + 86_400_000,
+            createdAt: now - 86_400_000 * 30,
+            updatedAt: now
+        )
+        #expect(pausedUntilTomorrow.canQuickWater(nowMs: now) == false)
+    }
 }

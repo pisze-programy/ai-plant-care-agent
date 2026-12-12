@@ -7,6 +7,7 @@ import {
   buildProactiveTriageSystemPrompt,
   buildSplitContextPrompt,
   buildToolDeclarations,
+  calculateBotanicalCareGuidance,
   COMPACTION_DELTA_TOKEN_THRESHOLD,
   createInitialToolRunCounters,
   DEFAULT_TOOL_HISTORY_MAX_CHARS,
@@ -37,6 +38,7 @@ import {
   type ToolHistoryTurn,
 } from "../../backend/src/ai/index";
 import { MAX_TOOL_ITERATIONS_PER_RUN } from "../../backend/src/ai/contracts";
+import { isWetRootRisk } from "../../backend/src/ai/prompts";
 import {
   DEFAULT_FEATURE_FLAGS,
   type ContextLanguage,
@@ -1342,5 +1344,107 @@ describe("xAI Production Harness Upgrades (P0 + P1 + P2 Regressions)", () => {
     expect(smokeSummary.failedCases).toBe(0);
     expect(smokeSummary.cacheHitRate).toBeGreaterThan(0);
     expect(smokeSummary.cacheHitRate).toBeLessThanOrEqual(1);
+  });
+
+  it("M6: isWetRootRisk ignores 'cool morning light' and pauses watering for soggy/wet soil + yellowing leaves even with drainage", () => {
+    // 1. Ambient 'cool morning light' (EN & PL) and humidity notes MUST NEVER trigger wet-root risk
+    expect(
+      isWetRootRisk({
+        has_drainage_hole: false,
+        growth_stage: "mature",
+        microclimate_notes: "Cool morning light near east window",
+      }),
+    ).toBe(false);
+    expect(
+      isWetRootRisk({
+        has_drainage_hole: true,
+        growth_stage: "mature",
+        microclimate_notes: "Cool morning light, one yellowing tip",
+      }),
+    ).toBe(false);
+    expect(
+      isWetRootRisk({
+        has_drainage_hole: false,
+        growth_stage: "mature",
+        microclimate_notes: "Chłodne poranne światło, sypialnia o umiarkowanej wilgotności",
+      }),
+    ).toBe(false);
+    expect(
+      isWetRootRisk({
+        has_drainage_hole: true,
+        growth_stage: "recovering",
+        microclimate_notes: "Recovering from spider mites in cool morning light",
+      }),
+    ).toBe(false);
+
+    const healthySealedGuidance = calculateBotanicalCareGuidance("Monstera deliciosa", {
+      pot_diameter_cm: 20,
+      pot_material: "ceramic_glazed",
+      has_drainage_hole: false,
+      growth_stage: "mature",
+      microclimate_notes: "Cool morning light by east window",
+    });
+    expect(healthySealedGuidance.pauseWatering).toBe(false);
+    expect(healthySealedGuidance.waterVolumeMl).not.toBeNull();
+    expect(healthySealedGuidance.waterVolumeMl ?? 0).toBeGreaterThan(0);
+
+    // 2. Priority 1: No drainage hole + contextual cool/wet soil or yellowing DOES trigger wet-root risk
+    expect(
+      isWetRootRisk({
+        has_drainage_hole: false,
+        growth_stage: "mature",
+        microclimate_notes: "Cool wet soil in glazed pot",
+      }),
+    ).toBe(true);
+    expect(
+      isWetRootRisk({
+        has_drainage_hole: false,
+        growth_stage: "mature",
+        microclimate_notes: "Soil feels cool and damp",
+      }),
+    ).toBe(true);
+
+    // 3. Priority 2: Explicitly soggy/wet soil + yellowing/drooping leaves DOES trigger even WITH drainage hole
+    expect(
+      isWetRootRisk({
+        has_drainage_hole: true,
+        growth_stage: "mature",
+        microclimate_notes: "Soggy soil with yellowing lower leaves",
+      }),
+    ).toBe(true);
+    expect(
+      isWetRootRisk({
+        has_drainage_hole: true,
+        growth_stage: "mature",
+        microclimate_notes: "Topsoil still wet and leaves drooping",
+      }),
+    ).toBe(true);
+    expect(
+      isWetRootRisk({
+        has_drainage_hole: true,
+        growth_stage: "mature",
+        microclimate_notes: "Mokre podłoże i żółknące dolne liście",
+      }),
+    ).toBe(true);
+    expect(
+      isWetRootRisk({
+        has_drainage_hole: null,
+        growth_stage: "mature",
+        microclimate_notes: "Standing water in saucer, sour soil smell",
+      }),
+    ).toBe(true);
+
+    const drainedSoggyGuidance = calculateBotanicalCareGuidance("Ficus lyrata", {
+      pot_diameter_cm: 20,
+      pot_material: "ceramic_glazed",
+      has_drainage_hole: true,
+      growth_stage: "mature",
+      microclimate_notes: "Soggy soil and yellowing lower leaves",
+    });
+    expect(drainedSoggyGuidance).toEqual({
+      waterVolumeMl: null,
+      checkIntervalDays: 6,
+      pauseWatering: true,
+    });
   });
 });

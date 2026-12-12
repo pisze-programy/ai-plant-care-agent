@@ -129,6 +129,47 @@ export function buildPhotoRetakeGuidance(
   return "That photo is a little blurry — try a closer, steadier shot in brighter light so I can see your plant clearly.";
 }
 
+const WET_OR_SOGGY_SOIL_RE =
+  /(?:\bcool(?:,\s*|\s+(?:and\s+)?)(?:wet|damp|soggy|soil|roots|pot)\b|\b(?:soil|roots|pot)\s+(?:is|are|feels?|stays?|still\s+feels?)\s+cool\b|\b(?:wet|damp|soggy|waterlogged|saturated|sour|overwater(?:ed|ing)?|standing\s+water|root\s+rot)\b|\bmokr[a-ząćęłńóśźż]*|\bprzelan[a-ząćęłńóśźż]*|\b(?:gnic|gnił|zgnił)[a-ząćęłńóśźż]*|\bzastój\s+wody|\bstojąc[a-ząćęłńóśźż]*\s+wod|\bchłodn[a-ząćęłńóśźż]*(?:,\s*|\s+i\s+|\s+)(?:mokr|wilgotn(?:y|a|e|ą|ej|ego|ym|ych)|podłoż|ziemi|korzeni)|\b(?:ziemia|podłoże)\s+(?:jest|bywa|wciąż\s+jest)\s+chłodn)/i;
+
+const EXPLICIT_SOGGY_OR_WET_SOIL_RE =
+  /(?:\bcool(?:,\s*|\s+(?:and\s+)?)(?:wet|damp|soggy)\b|\b(?:wet|damp|soggy|waterlogged|saturated|sour|overwater(?:ed|ing)?|standing\s+water|root\s+rot)\b|\bmokr[a-ząćęłńóśźż]*|\bprzelan[a-ząćęłńóśźż]*|\b(?:gnic|gnił|zgnił)[a-ząćęłńóśźż]*|\bzastój\s+wody|\bstojąc[a-ząćęłńóśźż]*\s+wod|\bchłodn[a-ząćęłńóśźż]*(?:,\s*|\s+i\s+|\s+)(?:mokr|wilgotn(?:y|a|e|ą|ej|ego|ym|ych)))/i;
+
+const LEAF_DISTRESS_RE =
+  /(?:\b(?:yellow(?:ing|ed)?|droop(?:ing|y)?|wilt(?:ing|ed)?|dropping\s+leaves|mushy|limp)\b|żół[kt][a-ząćęłńóśźż]*|\bopadaj[a-ząćęłńóśźż]*|\bwiędn[a-ząćęłńóśźż]*|\bwiotk[a-ząćęłńóśźż]*)/i;
+
+const SEVERE_ROOT_ROT_RE =
+  /(?:\b(?:root\s+rot|standing\s+water|waterlogged|sour\s+(?:soil|smell|roots|odor|odour))\b|\b(?:gnic|gnił|zgnił)[a-ząćęłńóśźż]*|\bzastój\s+wody)/i;
+
+/**
+ * Detect active wet-root / overwatering risk where watering should pause immediately.
+ * - Highest priority: no drainage hole combined with recovering stage, wet/soggy/sour soil,
+ *   or leaf distress (never plain ambient phrases such as "cool morning light").
+ * - Also triggers when soil is explicitly soggy/wet alongside yellowing/drooping leaves
+ *   (or recovering stage), or when standing water / root rot is noted, even with drainage.
+ */
+export function isWetRootRisk(profile: Partial<BotanicalCareProfile>): boolean {
+  const microNotes = (profile.microclimate_notes ?? "").toLowerCase();
+  const hasWetSoil = WET_OR_SOGGY_SOIL_RE.test(microNotes);
+  const hasExplicitSoggyOrWetSoil = EXPLICIT_SOGGY_OR_WET_SOIL_RE.test(microNotes);
+  const hasLeafDistress = LEAF_DISTRESS_RE.test(microNotes);
+  const hasSevereRootRot = SEVERE_ROOT_ROT_RE.test(microNotes);
+
+  if (profile.has_drainage_hole === false) {
+    return (
+      profile.growth_stage === "recovering" ||
+      hasWetSoil ||
+      hasLeafDistress ||
+      hasSevereRootRot
+    );
+  }
+
+  return (
+    hasSevereRootRot ||
+    (hasExplicitSoggyOrWetSoil && (hasLeafDistress || profile.growth_stage === "recovering"))
+  );
+}
+
 /**
  * Compute genuine species- and pot-aware botanical watering volume and check spacing.
  * Never returns a generic 500 ml daily default!
@@ -154,14 +195,9 @@ export function calculateBotanicalCareGuidance(
     );
 
   // Critical root-rot / overwatering pause rule:
-  // No drainage hole + recovering/wet microclimate => pause watering immediately (0 ml / null)
+  // Pause watering immediately (0 ml / null) when wet-root risk is present.
   const microNotes = (profile.microclimate_notes ?? "").toLowerCase();
-  const isWetRootRisk =
-    profile.has_drainage_hole === false &&
-    (profile.growth_stage === "recovering" ||
-      /(?:wet|soggy|cool|mokr|gnic|yellow|żółk)/i.test(microNotes));
-
-  if (isWetRootRisk) {
+  if (isWetRootRisk(profile)) {
     return {
       waterVolumeMl: null,
       checkIntervalDays: 6,

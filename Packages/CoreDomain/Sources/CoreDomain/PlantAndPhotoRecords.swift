@@ -157,14 +157,26 @@ public struct PlantRecord: Codable, Equatable, Hashable, Identifiable, Sendable 
         }
     }
 
-    /// Returns `true` only when a plant can safely accept a 1-tap quick-water button.
-    /// Recovering, watched, urgent, or paused-watering plants return `false`.
-    public var canQuickWater: Bool {
+    /// Returns `true` only when a plant can safely accept a 1-tap quick-water button at `nowMs`.
+    /// Recovering, watched, urgent, paused-watering, or plants watered within 24 hours return `false`.
+    public func canQuickWater(nowMs: Int64) -> Bool {
         guard healthStatus != .watch, healthStatus != .urgent else { return false }
         guard let profile = careProfile else { return false }
         guard profile.activeRecoveryPlan == nil else { return false }
         guard let volumeMl = profile.waterVolumeMl, volumeMl > 0 else { return false }
+        if let pausedUntil, pausedUntil > nowMs {
+            return false
+        }
+        if let lastWateredAt, nowMs - lastWateredAt < 86_400_000 {
+            return false
+        }
         return true
+    }
+
+    /// Returns `true` only when a plant can safely accept a 1-tap quick-water button right now.
+    /// Recovering, watched, urgent, paused-watering, or plants watered within 24 hours return `false`.
+    public var canQuickWater: Bool {
+        canQuickWater(nowMs: Int64(Date().timeIntervalSince1970 * 1000))
     }
 }
 

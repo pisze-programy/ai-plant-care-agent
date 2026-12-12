@@ -1,0 +1,12 @@
+{
+  "images" : [
+    {
+      "filename" : "camera-viewfinder-fiddle.jpg",
+      "idiom" : "universal"
+    }
+  ],
+  "info" : {
+    "author" : "xcode",
+    "version" : 1
+  }
+}

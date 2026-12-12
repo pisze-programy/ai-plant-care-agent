@@ -105,7 +105,7 @@ public enum MockBotanicalSeed {
         unit: MeasurementUnit = .metric
     ) -> [CareActionRecord] {
         let dayMs: Int64 = 86_400_000
-        let monsteraVol = unit.formatVolume(ml: 500, language: language)
+        let monsteraVol = unit.formatVolume(ml: 490, language: language)
         let succulentVol = unit.formatVolume(ml: 45, language: language)
         return [
             CareActionRecord(
@@ -114,11 +114,11 @@ public enum MockBotanicalSeed {
                 plantId: monsteraId,
                 roomId: livingRoomId,
                 actionType: .water,
-                amountMl: 500,
+                amountMl: 490,
                 summary1Line: language == .pl ? "Podlano \(monsteraVol)" : "Watered \(monsteraVol)",
                 source: .chatChip,
-                performedAt: nowMs - dayMs * 8,
-                updatedAt: nowMs - dayMs * 8
+                performedAt: nowMs - dayMs * 9,
+                updatedAt: nowMs - dayMs * 9
             ),
             CareActionRecord(
                 id: "care-seed-2",
@@ -243,8 +243,8 @@ private extension MockBotanicalSeed {
         let dist2m = formatDistance(meters: 2.0, unit: unit, language: language)
         let profile = BotanicalCareProfile(
             canopySize: .large,
-            plantHeightCm: 135,
-            potDiameterCm: 28,
+            plantHeightCm: 95,
+            potDiameterCm: 22,
             potMaterial: .ceramicGlazed,
             hasDrainageHole: true,
             soilMix: language == .pl ? "Przepuszczalne podłoże do aroidów z korą" : "Chunky aroid bark and perlite mix",
@@ -253,8 +253,8 @@ private extension MockBotanicalSeed {
             microclimateNotes: language == .pl
                 ? "\(dist2m) od wschodniego okna; zimą ziemia przesycha nieco szybciej przy grzejniku"
                 : "\(dist2m) from east window; dries slightly faster near winter radiator",
-            waterVolumeMl: 500,
-            baseCheckIntervalDays: 8
+            waterVolumeMl: 490,
+            baseCheckIntervalDays: 9
         )
         return PlantRecord(
             id: monsteraId,
@@ -266,7 +266,7 @@ private extension MockBotanicalSeed {
             careProfile: profile,
             healthStatus: .actionNeeded,
             primaryPhotoId: "photo-monstera-1",
-            lastWateredAt: nowMs - dayMs * 8,
+            lastWateredAt: nowMs - dayMs * 9,
             nextCheckAt: nowMs,
             createdAt: nowMs - dayMs * 30,
             updatedAt: nowMs
@@ -280,19 +280,21 @@ private extension MockBotanicalSeed {
     ) -> PlantRecord {
         let dayMs: Int64 = 86_400_000
         let depth5 = unit.formatDepth(cm: 5.0, language: language)
-        let dist1m = formatDistance(meters: 1.0, unit: unit, language: language)
+        let clearGlass = unit == .imperial ? "12 in" : "30 cm"
         let name = language == .pl ? "Fikus lirolistny" : "Fiddle Leaf Fig"
 
         let steps = language == .pl
             ? [
                 "Pozwól górnym \(depth5) ziemi całkowicie przeschnąć przed kolejnym podlaniem",
                 "Wylej nadmiar wody z podstawki i osłonki",
-                "Przestaw doniczkę \(dist1m) bliżej jasnego wschodniego okna z dala od przeciągu"
+                "Przenieś doniczkę w jaśniejsze, rozproszone światło, "
+                    + "zachowując co najmniej \(clearGlass) odstępu od zimnej szyby i przeciągów"
             ]
             : [
                 "Let the top \(depth5) of soil dry fully before watering again",
                 "Empty any standing water from the saucer right away",
-                "Move \(dist1m) closer to the bright east window away from drafts"
+                "Move into brighter indirect light, "
+                    + "staying at least \(clearGlass) clear of cold winter glass and drafts"
             ]
 
         let profile = BotanicalCareProfile(
@@ -434,10 +436,10 @@ private extension MockBotanicalSeed {
     }
 
     static func makeMonsteraCandidate(language: AppLanguage, unit: MeasurementUnit) -> OnboardingCandidate {
-        let volume = unit.formatVolume(ml: 500, language: language)
+        let volume = unit.formatVolume(ml: 490, language: language)
         let summary = language == .pl
-            ? "Sprawdź ziemię co 8 dni · Około \(volume)"
-            : "Check soil every 8 days · About \(volume)"
+            ? "Sprawdź ziemię co 9 dni · Około \(volume)"
+            : "Check soil every 9 days · About \(volume)"
         return OnboardingCandidate(
             commonName: "Monstera",
             scientificName: "Monstera deliciosa",
@@ -446,15 +448,18 @@ private extension MockBotanicalSeed {
             careSummary: summary,
             careProfile: BotanicalCareProfile(
                 canopySize: .large,
-                plantHeightCm: 130,
-                potDiameterCm: 28,
+                plantHeightCm: 95,
+                potDiameterCm: 22,
                 potMaterial: .ceramicGlazed,
                 hasDrainageHole: true,
                 soilMix: language == .pl ? "Podłoże do aroidów z korą" : "Chunky aroid mix",
                 growthStage: .mature,
                 lightExposure: .brightIndirect,
-                waterVolumeMl: 500,
-                baseCheckIntervalDays: 8
+                microclimateNotes: language == .pl
+                    ? "Zimą grzejnik przyspiesza przesychanie podłoża"
+                    : "Winter radiator warmth dries soil slightly faster",
+                waterVolumeMl: 490,
+                baseCheckIntervalDays: 9
             )
         )
     }

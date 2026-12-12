@@ -207,7 +207,7 @@ public actor MockAPIClient {
 
         let before = existing
         if request.actionType == .water {
-            let days = Int64(existing.careProfile?.baseCheckIntervalDays ?? 8)
+            let days = Int64(existing.careProfile?.baseCheckIntervalDays ?? 9)
             existing.lastWateredAt = request.performedAt
             existing.nextCheckAt = request.performedAt + days * 86_400_000
             if existing.healthStatus == .actionNeeded {

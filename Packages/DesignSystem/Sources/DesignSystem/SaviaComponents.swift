@@ -1,6 +1,4 @@
 import CoreDomain
-import CoreGraphics
-import ImageIO
 import SwiftUI
 
 /// Calm semantic plant health badge using only the four approved muted brand colors.
@@ -32,10 +30,10 @@ public struct SaviaStatusBadge: View {
 
     private var foregroundColor: Color {
         switch status {
-        case .healthy: return SaviaColors.sagePrimary
-        case .watch: return SaviaColors.ochrePrimary
+        case .healthy: return SaviaColors.sageText
+        case .watch: return SaviaColors.ochreText
         case .actionNeeded: return SaviaColors.waterPrimary
-        case .urgent: return SaviaColors.terracottaPrimary
+        case .urgent: return SaviaColors.terracottaText
         }
     }
 
@@ -49,64 +47,51 @@ public struct SaviaStatusBadge: View {
     }
 }
 
-/// Rounded plant photo thumbnail with a calm botanical fallback when no image is loaded yet.
+/// Rounded plant photo thumbnail backed by `SaviaPhoto` with a quiet neutral leaf fallback.
 public struct SaviaPlantAvatar: View {
     private let imageData: Data?
+    private let bundledPhoto: SaviaBundledPhoto?
     private let size: CGFloat
     private let cornerRadius: CGFloat
+    private let tightCrop: Bool
     private let accessibilityLabelText: String?
 
     public init(
         imageData: Data? = nil,
+        bundledPhoto: SaviaBundledPhoto? = nil,
         size: CGFloat = 52,
-        cornerRadius: CGFloat = SaviaRadius.sm,
+        cornerRadius: CGFloat = SaviaRadius.thumb,
+        tightCrop: Bool = true,
         accessibilityLabel: String? = nil
     ) {
         self.imageData = imageData
+        self.bundledPhoto = bundledPhoto
         self.size = size
         self.cornerRadius = cornerRadius
+        self.tightCrop = tightCrop
         self.accessibilityLabelText = accessibilityLabel
     }
 
     public var body: some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        Group {
-            if let cgImage = decodeCGImage(from: imageData) {
-                Image(decorative: cgImage, scale: 1.0)
-                    .resizable()
-                    .scaledToFill()
-            } else {
-                ZStack {
-                    SaviaColors.sageTint
-                    Image(systemName: "leaf.fill")
-                        .font(.system(size: max(16, size * 0.38), weight: .medium))
-                        .foregroundStyle(SaviaColors.sagePrimary)
-                }
-            }
-        }
-        .frame(width: size, height: size)
-        .clipShape(shape)
-        .overlay(
-            shape.strokeBorder(SaviaColors.borderDivider, lineWidth: 1)
+        SaviaPhoto(
+            imageData: imageData,
+            fallback: bundledPhoto,
+            cornerRadius: cornerRadius,
+            showsBorder: true,
+            tightCrop: tightCrop,
+            accessibilityLabel: accessibilityLabelText
         )
-        .accessibilityLabel(accessibilityLabelText ?? "")
-    }
-
-    private func decodeCGImage(from data: Data?) -> CGImage? {
-        guard let data,
-              let source = CGImageSourceCreateWithData(data as CFData, nil) else {
-            return nil
-        }
-        return CGImageSourceCreateImageAtIndex(source, 0, nil)
+        .frame(width: size, height: size)
     }
 }
 
-/// Primary filled consumer button supporting Cobalt (watering) and Botanical Sage (save/confirm).
-/// Scales down smoothly to `0.9` to accommodate longer Polish button labels cleanly.
+/// Primary filled 52 pt capsule button. Defaults to Botanical Sage (`#3F7354`);
+/// use `.water` (Cobalt `#2568B0`) strictly for watering actions.
+/// Scales smoothly to `0.9` to accommodate longer Polish button labels cleanly.
 public struct SaviaPrimaryButton: View {
     public enum Tone: Sendable {
-        case water
         case sage
+        case water
         case destructive
     }
 
@@ -119,7 +104,7 @@ public struct SaviaPrimaryButton: View {
     public init(
         _ title: String,
         systemImage: String? = nil,
-        tone: Tone = .water,
+        tone: Tone = .sage,
         isFullWidth: Bool = true,
         action: @escaping () -> Void
     ) {
@@ -135,17 +120,17 @@ public struct SaviaPrimaryButton: View {
             HStack(spacing: SaviaSpacing.sm) {
                 if let systemImage {
                     Image(systemName: systemImage)
-                        .font(SaviaTypography.uiButton)
+                        .font(SaviaTypography.rowTitle)
                 }
                 Text(title)
-                    .font(SaviaTypography.uiButton)
+                    .font(SaviaTypography.rowTitle)
                     .lineLimit(1)
                     .minimumScaleFactor(0.9)
             }
             .foregroundStyle(Color.white)
             .frame(maxWidth: isFullWidth ? .infinity : nil)
-            .padding(.horizontal, SaviaSpacing.lg)
-            .padding(.vertical, 13)
+            .frame(minHeight: 52)
+            .padding(.horizontal, SaviaSpacing.xl)
             .background(fillColor, in: Capsule())
         }
         .buttonStyle(.plain)
@@ -153,15 +138,17 @@ public struct SaviaPrimaryButton: View {
 
     private var fillColor: Color {
         switch tone {
-        case .water: return SaviaColors.waterPrimary
         case .sage: return SaviaColors.sagePrimary
+        case .water: return SaviaColors.waterPrimary
         case .destructive: return SaviaColors.terracottaPrimary
         }
     }
 }
 
-/// Secondary recessed warm-ceramic pill button (e.g. "Save & add another").
+/// Secondary recessed 52 pt warm-ceramic capsule button (e.g. "Save & add another").
+/// Renders with flat recessed fill and no stroke in standard mode.
 public struct SaviaSecondaryButton: View {
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
     private let title: String
     private let systemImage: String?
     private let isFullWidth: Bool
@@ -184,80 +171,88 @@ public struct SaviaSecondaryButton: View {
             HStack(spacing: SaviaSpacing.sm) {
                 if let systemImage {
                     Image(systemName: systemImage)
-                        .font(SaviaTypography.uiButton)
+                        .font(SaviaTypography.rowTitle)
                 }
                 Text(title)
-                    .font(SaviaTypography.uiButton)
+                    .font(SaviaTypography.rowTitle)
                     .lineLimit(1)
                     .minimumScaleFactor(0.9)
             }
             .foregroundStyle(SaviaColors.inkPrimary)
             .frame(maxWidth: isFullWidth ? .infinity : nil)
-            .padding(.horizontal, SaviaSpacing.lg)
-            .padding(.vertical, 13)
+            .frame(minHeight: 52)
+            .padding(.horizontal, SaviaSpacing.xl)
             .background(SaviaColors.surfaceRecessed, in: Capsule())
-            .overlay(
-                Capsule()
-                    .strokeBorder(SaviaColors.borderDivider, lineWidth: 1)
-            )
+            .overlay {
+                if colorSchemeContrast == .increased {
+                    Capsule()
+                        .strokeBorder(SaviaColors.borderDivider, lineWidth: 1)
+                }
+            }
         }
         .buttonStyle(.plain)
     }
 }
 
-/// Selectable room pill used in Camera Add ("Where does it live?") and room filters.
+/// Selectable 36 pt room pill used in Camera Add ("Where does it live?") and room filters.
+/// Unselected uses crisp white + 0.5 pt hairline; selected uses Botanical Sage + checkmark.
 public struct SaviaRoomChip: View {
     private let title: String
     private let count: Int?
     private let isSelected: Bool
+    private let showsCheckmarkWhenSelected: Bool
     private let action: () -> Void
 
     public init(
         title: String,
         count: Int? = nil,
         isSelected: Bool,
+        showsCheckmarkWhenSelected: Bool = true,
         action: @escaping () -> Void
     ) {
         self.title = title
         self.count = count
         self.isSelected = isSelected
+        self.showsCheckmarkWhenSelected = showsCheckmarkWhenSelected
         self.action = action
     }
 
     public var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
+                if isSelected && showsCheckmarkWhenSelected {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 12, weight: .semibold))
+                }
                 Text(title)
                     .font(SaviaTypography.uiButton)
                     .lineLimit(1)
                     .minimumScaleFactor(0.9)
                 if let count {
                     Text("\(count)")
-                        .font(SaviaTypography.uiCaption)
-                        .saviaTabularNumerals()
+                        .font(SaviaTypography.captionTabular)
                         .opacity(0.8)
                 }
             }
             .foregroundStyle(isSelected ? Color.white : SaviaColors.inkPrimary)
             .padding(.horizontal, 14)
-            .padding(.vertical, 9)
+            .frame(minHeight: 36)
             .background(
-                isSelected ? SaviaColors.sagePrimary : SaviaColors.surfaceRecessed,
+                isSelected ? SaviaColors.sagePrimary : SaviaColors.surfaceCard,
                 in: Capsule()
             )
-            .overlay(
-                Capsule()
-                    .strokeBorder(
-                        isSelected ? Color.clear : SaviaColors.borderDivider,
-                        lineWidth: 1
-                    )
-            )
+            .overlay {
+                if !isSelected {
+                    Capsule()
+                        .strokeBorder(SaviaColors.borderDivider, lineWidth: 0.5)
+                }
+            }
         }
         .buttonStyle(.plain)
     }
 }
 
-/// Multi-line wrapping layout ensuring Polish quick chips and Accessibility sizes never clip.
+/// Multi-line wrapping layout ensuring Polish chips and Accessibility sizes never clip.
 public struct SaviaFlowLayout: Layout {
     private let horizontalSpacing: CGFloat
     private let verticalSpacing: CGFloat

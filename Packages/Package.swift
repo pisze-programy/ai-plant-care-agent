@@ -134,6 +134,9 @@ let package = Package(
                 "CoreDomain"
             ],
             path: "DesignSystem/Sources/DesignSystem",
+            resources: [
+                .process("Resources")
+            ],
             swiftSettings: strictConcurrencySettings
         ),
         .testTarget(

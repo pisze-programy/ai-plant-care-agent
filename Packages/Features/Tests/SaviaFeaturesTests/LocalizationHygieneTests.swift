@@ -72,12 +72,32 @@ struct LocalizationHygieneTests {
         #expect(pl.reminderCount(3) == "3 przypomnienia")
         #expect(pl.reminderCount(5) == "5 przypomnień")
 
-        // Today headline plurals
-        #expect(pl.todayDueHeadline(1) == "1 roślina czeka dziś na spojrzenie")
-        #expect(pl.todayDueHeadline(2) == "2 rośliny czekają dziś na spojrzenie")
-        #expect(pl.todayDueHeadline(5) == "5 roślin czeka dziś na spojrzenie")
-        #expect(en.todayDueHeadline(1) == "1 plant could use a look today")
-        #expect(en.todayDueHeadline(2) == "2 plants could use a look today")
+        // Today headline plurals (Opus 5.5 copy)
+        #expect(pl.todayDueHeadline(1) == "1 roślina czeka dziś")
+        #expect(pl.todayDueHeadline(2) == "2 rośliny czekają dziś")
+        #expect(pl.todayDueHeadline(5) == "5 roślin czeka dziś")
+        #expect(en.todayDueHeadline(1) == "1 plant needs you today")
+        #expect(en.todayDueHeadline(2) == "2 plants need you today")
+
+        // Split Today water-only headline & gender-neutral Polish copy from Localizable.xcstrings
+        #expect(en.homeTitle == "My Plants")
+        #expect(pl.homeTitle == "Moje rośliny")
+        #expect(en.todayWaterHeadline(1) == "1 plant needs water today")
+        #expect(en.todayWaterHeadline(2) == "2 plants need water today")
+        #expect(pl.todayWaterHeadline(1) == "1 roślina potrzebuje dziś wody")
+        #expect(pl.todayWaterHeadline(2) == "2 rośliny potrzebują dziś wody")
+        #expect(pl.todayWaterHeadline(5) == "5 roślin potrzebuje dziś wody")
+        #expect(pl.wateredDaysAgo(0) == "Podlewanie: dziś")
+        #expect(pl.wateredDaysAgo(3) == "3 dni od podlania")
+        #expect(pl.allPlantsHappyLine(5) == "Wszystkich 5 roślin ma się świetnie")
+        #expect(
+            en.shownAboveSummary(names: ["Monstera", "Fiddle Leaf Fig"])
+                == "Monstera and Fiddle Leaf Fig are shown above"
+        )
+        #expect(
+            pl.shownAboveSummary(names: ["Monstera", "Fikus lirolistny"])
+                == "Monstera i Fikus lirolistny są wyżej"
+        )
     }
 
     private static let allSaviaErrors: [SaviaError] = [

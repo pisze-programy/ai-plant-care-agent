@@ -310,8 +310,8 @@ extension AgentChatReplayAndPolishTests {
             language: .en,
             now: fixedNow
         )
-        #expect(enSingular.contains("Golden Pothos in Living Room looks healthy"))
-        #expect(!enSingular.contains("look healthy"))
+        #expect(enSingular.contains("Your Golden Pothos in the Living Room is healthy"))
+        #expect(!enSingular.contains("are healthy"))
 
         let plSingular = try await loadSeededReassurance(
             plant: ficus,
@@ -320,8 +320,8 @@ extension AgentChatReplayAndPolishTests {
             language: .pl,
             now: fixedNow
         )
-        #expect(plSingular.contains("wygląda zdrowo"))
-        #expect(!plSingular.contains("wyglądają zdrowo"))
+        #expect(plSingular.contains("ma się świetnie"))
+        #expect(!plSingular.contains("mają się świetnie"))
 
         let twoHealthyPlants = defaultPlants.map { plant -> PlantRecord in
             var copy = plant
@@ -337,7 +337,7 @@ extension AgentChatReplayAndPolishTests {
             language: .en,
             now: fixedNow
         )
-        #expect(enPlural.contains("look healthy"))
+        #expect(enPlural.contains("are healthy"))
 
         let plPlural = try await loadSeededReassurance(
             plant: ficus,
@@ -346,7 +346,31 @@ extension AgentChatReplayAndPolishTests {
             language: .pl,
             now: fixedNow
         )
-        #expect(plPlural.contains("wyglądają zdrowo"))
+        #expect(plPlural.contains("mają się świetnie"))
+    }
+
+    @Test("Reply chip filter drops photo chips everywhere and suppresses water chips after same-day watering")
+    func replyChipFilteringPostWatering() {
+        let fixedNow = Date(timeIntervalSince1970: 1_765_441_800)
+        let nowMs = Int64(fixedNow.timeIntervalSince1970 * 1000)
+        var monstera = MockBotanicalSeed.makeDefaultPlants(nowMs: nowMs)[0]
+        monstera.lastWateredAt = nowMs - 60_000
+
+        let rawChips: [ActionChip] = [
+            ActionChip(id: "c1", title: "Watered 490 ml", kind: .logWater, amountMl: 490, plantId: monstera.id),
+            ActionChip(id: "c2", title: "Still damp", kind: .soilStillDamp, plantId: monstera.id),
+            ActionChip(id: "c3", title: "Send photo", kind: .sendPhoto, plantId: monstera.id),
+            ActionChip(id: "c4", title: "Remind me in 9 days", kind: .snoozeCheck, plantId: monstera.id),
+            ActionChip(id: "c5", title: "Change date", kind: .customReply, plantId: monstera.id)
+        ]
+
+        let filtered = AgentChatFeature.filterReplyChips(
+            rawChips,
+            wateredPlantIds: [monstera.id],
+            activePlant: monstera,
+            nowMs: nowMs
+        )
+        #expect(filtered.map(\.kind) == [.customReply])
     }
 
     @Test("Diagnosis card advises checking roots and repotting when hasDrainageHole is false")

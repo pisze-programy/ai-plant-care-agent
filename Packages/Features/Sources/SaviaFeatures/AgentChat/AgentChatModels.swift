@@ -1,22 +1,24 @@
 import CoreDomain
 import Foundation
 
-/// Scope of an active Savia conversation: either a single plant or an entire room.
+/// Scope of an active Savia conversation: a single plant, an entire room, or the whole home.
 public enum ChatConversationScope: Equatable, Hashable, Sendable {
     case singlePlant(PlantRecord)
     case wholeRoom(RoomRecord)
+    case wholeHome
 
     public var threadId: String {
         switch self {
         case let .singlePlant(plant): return "thread-\(plant.id)"
         case let .wholeRoom(room): return "thread-\(room.id)"
+        case .wholeHome: return "thread-whole-home"
         }
     }
 
     public var plantId: String? {
         switch self {
         case let .singlePlant(plant): return plant.id
-        case .wholeRoom: return nil
+        case .wholeRoom, .wholeHome: return nil
         }
     }
 
@@ -24,6 +26,7 @@ public enum ChatConversationScope: Equatable, Hashable, Sendable {
         switch self {
         case let .singlePlant(plant): return plant.roomId
         case let .wholeRoom(room): return room.id
+        case .wholeHome: return nil
         }
     }
 }

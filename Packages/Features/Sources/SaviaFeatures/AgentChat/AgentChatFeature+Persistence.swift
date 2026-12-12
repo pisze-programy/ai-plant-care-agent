@@ -3,7 +3,10 @@ import CoreDomain
 import CorePersistence
 import CoreSync
 import Foundation
+import OSLog
 import SaviaMedia
+
+private let chatPersistLogger = Logger(subsystem: "com.piszeprogramy.savia", category: "AgentChatPersistence")
 
 extension AgentChatFeature {
     func loadPersistedThreadEffect(scope: ChatConversationScope) -> Effect<Action> {
@@ -40,15 +43,18 @@ extension AgentChatFeature {
             roomId: scope.roomId,
             updatedAt: nowMs
         )
-        try? await databaseClient.upsertThread(thread)
-
         let record = Self.encodeMessageRecord(
             item: item,
             seq: seq,
             threadId: scope.threadId,
             userId: userId
         )
-        try? await databaseClient.upsertMessage(record)
+        do {
+            try await databaseClient.upsertThread(thread)
+            try await databaseClient.upsertMessage(record)
+        } catch {
+            chatPersistLogger.error("Failed persisting chat message: \(error.localizedDescription)")
+        }
     }
 
     func seedInitialConversationIfNeeded(state: inout State) {
@@ -64,20 +70,114 @@ extension AgentChatFeature {
             }
         case let .wholeRoom(room):
             state.items = [makeRoomScopeIntroItem(room: room, state: state)]
+        case .wholeHome:
+            state.items = [makeWholeHomeIntroItem(state: state)]
         }
+    }
+
+    /// Drives the showcase chat turn through the real `apiClient.logCareAction` + `apiClient.sendChatTurn` pipeline.
+    func startShowcaseConversation(state: inout State) -> Effect<Action> {
+        let currentNow = now
+        state.currentDate = currentNow
+        let nowMs = Int64(currentNow.timeIntervalSince1970 * 1000)
+        let strings = SaviaStrings(state.language)
+        if state.availableRooms.isEmpty {
+            state.availableRooms = MockBotanicalSeed.makeDefaultRooms(nowMs: nowMs, language: state.language)
+        }
+        if state.availablePlants.isEmpty {
+            state.availablePlants = MockBotanicalSeed.makeDefaultPlants(
+                nowMs: nowMs,
+                language: state.language,
+                unit: state.unit
+            )
+        }
+        let wateredAtMs = nowMs - 120_000
+        var targetMonstera: PlantRecord?
+        if let idx = state.availablePlants.firstIndex(where: { $0.id == MockBotanicalSeed.monsteraId }) {
+            var updated = state.availablePlants[idx]
+            updated.lastWateredAt = wateredAtMs
+            updated.healthStatus = .healthy
+            updated.updatedAt = wateredAtMs
+            state.availablePlants[idx] = updated
+            state.conversationScope = .singlePlant(updated)
+            targetMonstera = updated
+        }
+
+        let volumeMl = targetMonstera?.careProfile?.waterVolumeMl ?? 490
+        let formattedVolume = state.unit.formatVolume(ml: volumeMl, language: state.language)
+        let summaryText = "\(targetMonstera?.nickname ?? "Monstera") · \(strings.wateredVolume(formattedVolume))"
+
+        let displayWhisperTime = Calendar.current.date(
+            bySettingHour: 9,
+            minute: 28,
+            second: 0,
+            of: currentNow
+        ) ?? currentNow.addingTimeInterval(-120)
+        let whisper = ChatTimelineItem(
+            id: "showcase-whisper-monstera",
+            kind: .loggedWhisper(summaryText: summaryText, quietChange: nil, isOfflineQueued: false),
+            timestamp: displayWhisperTime
+        )
+        let userPhoto = ChatTimelineItem(
+            id: "showcase-photo-monstera",
+            kind: .userPhoto(
+                photoId: "chat-monstera-newleaf",
+                imageData: nil,
+                caption: nil
+            ),
+            timestamp: currentNow.addingTimeInterval(-60)
+        )
+        state.items = [whisper, userPhoto]
+        if let threadId = state.conversationScope?.threadId {
+            state.itemsByThreadId[threadId] = state.items
+        }
+
+        let prompt = state.language == .pl
+            ? "Zobacz, właśnie rozwija się nowy liść!"
+            : "Look, a new leaf is unfurling!"
+        let plantId = targetMonstera?.id ?? MockBotanicalSeed.monsteraId
+        let roomId = targetMonstera?.roomId ?? MockBotanicalSeed.livingRoomId
+        let logRequest = CareActionLogRequest(
+            plantId: plantId,
+            roomId: roomId,
+            actionType: .water,
+            amountMl: volumeMl,
+            summary1Line: strings.wateredVolume(formattedVolume),
+            source: .chatChip,
+            performedAt: wateredAtMs,
+            idempotencyKey: "showcase-water-\(plantId)-\(wateredAtMs)"
+        )
+        let logWaterEffect: Effect<Action> = .run { _ in
+            do {
+                let response = try await apiClient.logCareAction(logRequest)
+                if let updatedPlant = response.updatedPlant {
+                    try await databaseClient.upsertPlant(updatedPlant)
+                }
+            } catch {
+                chatPersistLogger.error("Showcase watering log failed: \(error.localizedDescription)")
+            }
+        }
+        let chatTurnEffect = startChatTurn(
+            state: &state,
+            message: prompt,
+            attachedPhotoIds: ["chat-monstera-newleaf"],
+            appendUserBubble: true
+        )
+        return .concatenate(logWaterEffect, chatTurnEffect)
     }
 
     private func makeRecoveryHelpItem(plant: PlantRecord, state: State) -> ChatTimelineItem {
         let strings = SaviaStrings(state.language)
-        let plantLabel = strings.localizedPlantName(plant.nickname)
+        let plantLabel = plant.nickname
         let depth = state.unit.formatDepth(cm: 5.0, language: state.language)
+        let clearance = state.unit.formatDepth(cm: 30.0, language: state.language)
         let roomName = state.availableRooms
             .first(where: { $0.id == plant.roomId })
             .map { strings.localizedRoomName($0.name) } ?? ""
 
         let healthyNeighbors = state.availablePlants
             .filter { $0.roomId == plant.roomId && $0.id != plant.id && $0.healthStatus == .healthy }
-            .map { strings.localizedPlantName($0.nickname) }
+            .map(\.nickname)
 
         let reassurance: String? = {
             guard !healthyNeighbors.isEmpty else { return nil }
@@ -90,13 +190,13 @@ extension AgentChatFeature {
                 joined = state.language == .pl ? "\(prefix) i \(last)" : "\(prefix), and \(last)"
             }
             let isSingular = healthyNeighbors.count == 1
-            let enVerb = isSingular ? "looks healthy" : "look healthy"
-            let plVerb = isSingular ? "wygląda zdrowo" : "wyglądają zdrowo"
-            let enRoom = roomName.isEmpty ? "" : " in \(roomName)"
+            let enVerb = isSingular ? "is healthy" : "are healthy"
+            let plVerb = isSingular ? "ma się świetnie" : "mają się świetnie"
+            let enRoom = roomName.isEmpty ? "" : " in the \(roomName)"
             let plRoom = roomName.isEmpty ? "" : " \(strings.polishInRoomPhrase(roomName))"
             return strings.text(
-                en: "Good news — \(joined)\(enRoom) \(enVerb), so this looks isolated to \(plantLabel).",
-                pl: "Dobra wiadomość — \(joined)\(plRoom) \(plVerb), więc to dotyczy tylko tej rośliny."
+                en: "Your \(joined)\(enRoom) \(enVerb), so this seems limited to \(plantLabel).",
+                pl: "\(joined)\(plRoom) \(plVerb), więc dotyczy to tylko rośliny \(plantLabel)."
             )
         }()
 
@@ -117,22 +217,21 @@ extension AgentChatFeature {
             DiagnosisStep(
                 id: "s2",
                 title: strings.text(
-                    en: "Check drainage and keep leaves away from cold drafts",
-                    pl: "Sprawdź odpływ wody i chroń liście przed zimnym przeciągiem"
+                    en: "Empty any standing water from the saucer right away",
+                    pl: "Wylej nadmiar wody z podstawki i osłonki"
                 ),
                 isCompleted: false
             ),
             DiagnosisStep(
                 id: "s3",
                 title: strings.text(
-                    en: "Send a quick follow-up photo in 4 days",
-                    pl: "Wyślij krótkie zdjęcie kontrolne za 4 dni"
+                    en: "Move to brighter indirect light, staying at least \(clearance) clear of cold glass and drafts",
+                    pl: "Przenieś w jaśniejsze rozproszone światło, co najmniej \(clearance) od zimnej szyby i przeciągów"
                 ),
                 isCompleted: false
             )
         ]
 
-        // All steps start unchecked (`isCompleted: false`) on Day 0.
         let steps: [DiagnosisStep] = {
             guard let planSteps = recovery?.steps, !planSteps.isEmpty else {
                 return defaultSteps
@@ -146,8 +245,8 @@ extension AgentChatFeature {
         let comparison: PhotoComparisonPayload? = isSeededFicus
             ? PhotoComparisonPayload(
                 title: strings.text(
-                    en: "Your \(plantLabel) · Nov 28 → Today",
-                    pl: "Twój \(plantLabel) · 28 lis → Dziś"
+                    en: "Lower leaf · Nov 28 – today",
+                    pl: "Dolny liść · 28 lis – dziś"
                 ),
                 earlierPhotoId: "photo-ficus-nov28",
                 recentPhotoId: "photo-ficus-today",
@@ -166,10 +265,7 @@ extension AgentChatFeature {
             title: cardTitle,
             roomReassurance: reassurance,
             steps: steps,
-            sourceAttribution: strings.text(
-                en: "Care notes verified with RHS",
-                pl: "Wskazówki potwierdzone przez RHS"
-            ),
+            sourceAttribution: strings.chatRHSFootnote,
             comparison: comparison
         )
         let introText = isSeededFicus
@@ -197,7 +293,7 @@ extension AgentChatFeature {
     private func makeMorningCheckInItem(plant: PlantRecord, state: State) -> ChatTimelineItem {
         let strings = SaviaStrings(state.language)
         let greetingPrefix = strings.timeAwareGreeting(at: state.currentDate)
-        let plantLabel = strings.localizedPlantName(plant.nickname)
+        let plantLabel = plant.nickname
         let plantGenitive = strings.polishPlantGenitive(plant.nickname)
         let volumeMl = plant.careProfile?.waterVolumeMl
         let formattedVolume = volumeMl.map { state.unit.formatVolume(ml: $0, language: state.language) }
@@ -211,7 +307,7 @@ extension AgentChatFeature {
                 ? "\(plantLabel) was watered today."
                 : "It has been \(strings.dayCount(days)) since \(plantLabel)'s last watering."
             let plElapsed = days == 0
-                ? "Podlano dziś \(plantLabel)."
+                ? "Podlewanie \(plantGenitive) zapisano dziś."
                 : "Minęło \(strings.dayCount(days)) od ostatniego podlania \(plantGenitive)."
             bodyText = strings.text(
                 en: "\(greetingPrefix) \(enElapsed) If the top soil feels dry, pour about \(formattedVolume) today.",
@@ -230,7 +326,7 @@ extension AgentChatFeature {
         }
 
         var chips: [ActionChip] = []
-        if let volumeMl, let formattedVolume, plant.canQuickWater {
+        if let volumeMl, let formattedVolume, plant.canQuickWater(nowMs: nowMs) {
             chips.append(
                 ActionChip(
                     id: "seed-water-\(plant.id)",
@@ -240,23 +336,15 @@ extension AgentChatFeature {
                     plantId: plant.id
                 )
             )
+            chips.append(
+                ActionChip(
+                    id: "seed-damp-\(plant.id)",
+                    title: strings.chatStillDampChip,
+                    kind: .soilStillDamp,
+                    plantId: plant.id
+                )
+            )
         }
-        chips.append(
-            ActionChip(
-                id: "seed-damp-\(plant.id)",
-                title: strings.chatStillDampChip,
-                kind: .soilStillDamp,
-                plantId: plant.id
-            )
-        )
-        chips.append(
-            ActionChip(
-                id: "seed-photo-\(plant.id)",
-                title: strings.chatSendPhotoChip,
-                kind: .sendPhoto,
-                plantId: plant.id
-            )
-        )
 
         return ChatTimelineItem(
             id: "seed-checkin-\(plant.id)",
@@ -282,6 +370,27 @@ extension AgentChatFeature {
         )
         return ChatTimelineItem(
             id: "seed-room-\(room.id)",
+            kind: .assistantMessage(
+                text: greeting,
+                quickChips: [],
+                actionCards: [],
+                quietChanges: []
+            ),
+            timestamp: state.currentDate
+        )
+    }
+
+    private func makeWholeHomeIntroItem(state: State) -> ChatTimelineItem {
+        let strings = SaviaStrings(state.language)
+        let count = state.availablePlants.count
+        let greeting = strings.text(
+            en: "You are chatting about your whole home (\(strings.plantCount(count))). "
+                + "Tell me what you watered or ask about any plant.",
+            pl: "Rozmawiasz o całym domu (\(strings.plantCount(count))). "
+                + "Daj znać, co zostało podlane albo zapytaj o wybraną roślinę."
+        )
+        return ChatTimelineItem(
+            id: "seed-whole-home",
             kind: .assistantMessage(
                 text: greeting,
                 quickChips: [],
@@ -437,5 +546,39 @@ extension AgentChatFeature {
         default:
             return []
         }
+    }
+
+    public static func filterReplyChips(
+        _ chips: [ActionChip],
+        wateredPlantIds: Set<String>,
+        activePlant: PlantRecord?,
+        nowMs: Int64
+    ) -> [ActionChip] {
+        let alreadyWateredToday: Bool = {
+            if let activePlant, wateredPlantIds.contains(activePlant.id) {
+                return true
+            }
+            if let lastWatered = activePlant?.lastWateredAt, nowMs - lastWatered < 86_400_000 {
+                return true
+            }
+            return false
+        }()
+
+        let filtered = chips.filter { chip in
+            // Composer already has a dedicated camera button; drop redundant photo chips.
+            if chip.kind == .sendPhoto {
+                return false
+            }
+            // Under Smart Silence, avoid re-offering watering, soil, or duplicate reminder chips after watering today.
+            if alreadyWateredToday,
+               chip.kind == .logWater
+                || chip.kind == .soilDry
+                || chip.kind == .soilStillDamp
+                || chip.kind == .snoozeCheck {
+                return false
+            }
+            return true
+        }
+        return Array(filtered.prefix(2))
     }
 }

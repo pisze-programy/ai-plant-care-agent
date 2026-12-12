@@ -8,13 +8,13 @@ import SwiftUI
 @Reducer
 public struct QuickCareSheetFeature: Sendable {
     @ObservableState
-    public struct State: Equatable {
+    public struct State: Equatable, Sendable {
         @Shared(.appStorage(AppGroupConstants.appLanguageKey)) public var language: AppLanguage = .en
         @Shared(.appStorage(AppGroupConstants.measurementUnitKey)) public var unit: MeasurementUnit = .metric
         public var suggestedWaterMl: Int?
         public var activePlant: PlantRecord?
 
-        public init(suggestedWaterMl: Int? = 500, activePlant: PlantRecord? = nil) {
+        public init(suggestedWaterMl: Int? = 250, activePlant: PlantRecord? = nil) {
             self.suggestedWaterMl = suggestedWaterMl
             self.activePlant = activePlant
         }
@@ -102,30 +102,12 @@ public struct QuickCareSheetView: View {
     public var body: some View {
         let strings = SaviaStrings(store.language)
 
-        ScrollView {
-            VStack(alignment: .leading, spacing: SaviaSpacing.lg) {
-                HStack {
-                    Text(strings.quickCareTitle)
-                        .font(SaviaTypography.displaySheetTitle)
-                        .foregroundStyle(SaviaColors.inkPrimary)
-                    Spacer()
-                    Button {
-                        store.send(.closeTapped)
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(SaviaColors.inkSecondary)
-                            .frame(width: 32, height: 32)
-                            .background(SaviaColors.surfaceRecessed, in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                }
-
-                VStack(spacing: SaviaSpacing.sm) {
+        NavigationStack {
+            List {
+                Section {
                     quickRow(
                         icon: "camera.fill",
-                        tint: SaviaColors.sagePrimary,
-                        badgeFill: SaviaColors.sageTint,
+                        squircleColor: SaviaColors.sagePrimary,
                         title: strings.quickCareTakePhoto
                     ) {
                         if CameraCapturePicker.isCameraAvailable {
@@ -138,19 +120,20 @@ public struct QuickCareSheetView: View {
                     PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
                         QuickCareRowLabel(
                             icon: "photo.on.rectangle",
-                            tint: SaviaColors.sagePrimary,
-                            badgeFill: SaviaColors.sageTint,
+                            squircleColor: SaviaColors.sagePrimary,
                             title: strings.quickCarePhotoLibrary
                         )
                     }
                     .buttonStyle(.plain)
+                    .listRowBackground(SaviaColors.surfaceCard)
+                }
 
+                Section {
                     if let waterMl = store.suggestedWaterMl {
                         let formattedWater = store.unit.formatVolume(ml: waterMl, language: store.language)
                         quickRow(
                             icon: "drop.fill",
-                            tint: SaviaColors.waterPrimary,
-                            badgeFill: SaviaColors.waterTint,
+                            squircleColor: SaviaColors.waterPrimary,
                             title: "\(strings.quickCareLogWatering) · \(formattedWater)"
                         ) {
                             store.send(.logWateringTapped)
@@ -159,8 +142,7 @@ public struct QuickCareSheetView: View {
 
                     quickRow(
                         icon: "sun.max.fill",
-                        tint: SaviaColors.ochrePrimary,
-                        badgeFill: SaviaColors.ochreTint,
+                        squircleColor: SaviaColors.ochrePrimary,
                         title: strings.quickCareSoilDry
                     ) {
                         store.send(.soilDryTapped)
@@ -168,8 +150,7 @@ public struct QuickCareSheetView: View {
 
                     quickRow(
                         icon: "humidity.fill",
-                        tint: SaviaColors.waterPrimary,
-                        badgeFill: SaviaColors.waterTint,
+                        squircleColor: SaviaColors.waterPrimary,
                         title: strings.quickCareSoilDamp
                     ) {
                         store.send(.soilStillDampTapped)
@@ -177,33 +158,49 @@ public struct QuickCareSheetView: View {
 
                     quickRow(
                         icon: "scissors",
-                        tint: SaviaColors.inkSecondary,
-                        badgeFill: SaviaColors.surfaceRecessed,
+                        squircleColor: SaviaColors.inkSecondary,
                         title: strings.quickCareOtherCare
                     ) {
                         store.send(.otherCareTapped)
                     }
                 }
 
-                #if targetEnvironment(simulator)
-                VStack(alignment: .leading, spacing: SaviaSpacing.xs) {
-                    Divider().overlay(SaviaColors.borderDivider)
-                    HStack(spacing: SaviaSpacing.sm) {
-                        SaviaSecondaryButton(strings.quickCareSampleHealthy, systemImage: "leaf.fill") {
-                            store.send(.sampleHealthyPhotoTapped)
-                        }
-                        SaviaSecondaryButton(strings.quickCareSampleBlurry, systemImage: "camera.metering.unknown") {
-                            store.send(.sampleBlurryPhotoTapped)
-                        }
+                #if DEBUG
+                Section {
+                    Button(strings.quickCareSampleHealthy) {
+                        store.send(.sampleHealthyPhotoTapped)
                     }
+                    .foregroundStyle(SaviaColors.sagePrimary)
+                    .listRowBackground(SaviaColors.surfaceCard)
+
+                    Button(strings.quickCareSampleBlurry) {
+                        store.send(.sampleBlurryPhotoTapped)
+                    }
+                    .foregroundStyle(SaviaColors.inkSecondary)
+                    .listRowBackground(SaviaColors.surfaceCard)
                 }
                 #endif
             }
-            .padding(SaviaSpacing.xl)
+            #if os(iOS)
+            .listStyle(.insetGrouped)
+            #endif
+            .scrollContentBackground(.hidden)
+            .background(SaviaColors.canvasCeramic.ignoresSafeArea())
+            .navigationTitle(strings.quickCareTitle)
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(role: .close) {
+                        store.send(.closeTapped)
+                    }
+                }
+            }
         }
-        .background(SaviaColors.canvasCeramic.ignoresSafeArea())
         .onChange(of: selectedPhotoItem) { _, newValue in
             guard let item = newValue else { return }
+            selectedPhotoItem = nil
             Task {
                 if let data = try? await item.loadTransferable(type: Data.self) {
                     store.send(.photoLibraryPicked(data))
@@ -228,49 +225,42 @@ public struct QuickCareSheetView: View {
 
     private func quickRow(
         icon: String,
-        tint: Color,
-        badgeFill: Color,
+        squircleColor: Color,
         title: String,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
-            QuickCareRowLabel(icon: icon, tint: tint, badgeFill: badgeFill, title: title)
+            QuickCareRowLabel(icon: icon, squircleColor: squircleColor, title: title)
         }
         .buttonStyle(.plain)
+        .listRowBackground(SaviaColors.surfaceCard)
     }
 }
 
 private struct QuickCareRowLabel: View {
     let icon: String
-    let tint: Color
-    let badgeFill: Color
+    let squircleColor: Color
     let title: String
 
     var body: some View {
         HStack(spacing: SaviaSpacing.md) {
             ZStack {
-                RoundedRectangle(cornerRadius: SaviaRadius.sm, style: .continuous)
-                    .fill(badgeFill)
-                    .frame(width: 38, height: 38)
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(squircleColor)
+                    .frame(width: 29, height: 29)
                 Image(systemName: icon)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(tint)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Color.white)
             }
             Text(title)
-                .font(SaviaTypography.uiButton)
+                .font(SaviaTypography.chatBody)
                 .foregroundStyle(SaviaColors.inkPrimary)
                 .saviaTabularNumerals()
             Spacer()
             Image(systemName: "chevron.right")
-                .font(.system(size: 12, weight: .semibold))
+                .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(SaviaColors.inkTertiary)
         }
-        .padding(.horizontal, SaviaSpacing.md)
-        .padding(.vertical, 10)
-        .background(SaviaColors.surfaceCard, in: RoundedRectangle(cornerRadius: SaviaRadius.md, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: SaviaRadius.md, style: .continuous)
-                .strokeBorder(SaviaColors.borderDivider, lineWidth: 1)
-        )
+        .contentShape(Rectangle())
     }
 }

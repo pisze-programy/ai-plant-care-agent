@@ -17,39 +17,36 @@ public struct SettingsView: View {
 
     public var body: some View {
         let strings = SaviaStrings(store.language)
-        ScrollView {
-            VStack(alignment: .leading, spacing: SaviaSpacing.xl) {
-                Text(strings.settingsTitle)
-                    .font(SaviaTypography.displayPageTitle)
-                    .foregroundStyle(SaviaColors.inkPrimary)
-
-                if let statusMessage = store.statusMessage {
+        List {
+            if let statusMessage = store.statusMessage {
+                Section {
                     Text(statusMessage)
-                        .font(SaviaTypography.uiCaption)
+                        .font(SaviaTypography.secondary)
                         .foregroundStyle(SaviaColors.inkPrimary)
-                        .padding(SaviaSpacing.md)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(
-                            SaviaColors.sageTint,
-                            in: RoundedRectangle(cornerRadius: SaviaRadius.md, style: .continuous)
-                        )
+                        .listRowBackground(SaviaColors.surfaceCard)
                 }
-
-                accountSection(strings: strings)
-                preferencesSection(strings: strings)
-
-                if store.flags.aiPaywallEnabled {
-                    membershipSection(strings: strings)
-                }
-
-                yourDataSection(strings: strings)
-                aboutFooter(strings: strings)
             }
-            .padding(.horizontal, SaviaSpacing.xl)
-            .padding(.top, SaviaSpacing.md)
-            .padding(.bottom, SaviaSpacing.splitBarBottomInset + SaviaSpacing.lg)
+
+            accountSection(strings: strings)
+            preferencesSection(strings: strings)
+
+            if store.flags.aiPaywallEnabled {
+                membershipSection(strings: strings)
+            }
+
+            yourDataSection(strings: strings)
         }
+        #if os(iOS)
+        .listStyle(.insetGrouped)
+        #endif
+        .scrollContentBackground(.hidden)
+        .saviaSoftScrollEdge(for: .bottom)
+        .safeAreaPadding(.bottom, SaviaSpacing.splitBarBottomInset)
         .background(SaviaColors.canvasCeramic.ignoresSafeArea())
+        .navigationTitle(strings.settingsTitle)
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.large)
+        #endif
         .task {
             store.send(.onAppear)
         }
@@ -75,7 +72,7 @@ public struct SettingsView: View {
         }
         .sheet(isPresented: $store.isShowingExportSheet) {
             exportJournalSheet(strings: strings)
-                .presentationDetents([.height(310)])
+                .presentationDetents([.height(320)])
                 .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $store.isShowingDeleteConfirmation) {
@@ -120,60 +117,226 @@ public struct SettingsView: View {
 
     private func accountSection(strings: SaviaStrings) -> some View {
         let displayTitle = store.accountDisplayName ?? strings.settingsAppleAccountFallback
-        return VStack(alignment: .leading, spacing: SaviaSpacing.sm) {
-            sectionHeader(strings.settingsSectionAccount)
-            SaviaWhiteCard(cornerRadius: SaviaRadius.lg, padding: SaviaSpacing.md) {
-                if !store.isSignedIn && store.isLiveAPIMode {
-                    VStack(alignment: .leading, spacing: SaviaSpacing.md) {
-                        Text(strings.settingsSignInSubtitle)
-                            .font(SaviaTypography.uiCaption)
-                            .foregroundStyle(SaviaColors.inkSecondary)
+        let initials = monogramInitials(from: displayTitle)
 
-                        SignInWithAppleButton(.signIn) { request in
-                            request.requestedScopes = [.fullName]
-                        } onCompletion: { result in
-                            handleAppleSignInResult(result)
+        return Section {
+            if store.isSignedIn {
+                Button {
+                    store.send(.signOutRowTapped)
+                } label: {
+                    HStack(spacing: SaviaSpacing.md) {
+                        Text(initials)
+                            .font(SaviaTypography.rowTitle)
+                            .foregroundStyle(SaviaColors.inkPrimary)
+                            .frame(width: 44, height: 44)
+                            .background(SaviaColors.userBubble, in: Circle())
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(displayTitle)
+                                .font(SaviaTypography.rowTitle)
+                                .foregroundStyle(SaviaColors.inkPrimary)
+                            Text(strings.settingsSignedInSubtitle)
+                                .font(SaviaTypography.captionTabular)
+                                .foregroundStyle(SaviaColors.inkSecondary)
                         }
-                        .signInWithAppleButtonStyle(.black)
-                        .frame(height: 46)
-                        .clipShape(Capsule())
+
+                        Spacer()
+
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(SaviaColors.inkTertiary)
                     }
-                } else {
-                    Button {
-                        if store.isSignedIn {
-                            store.send(.signOutRowTapped)
-                        } else {
-                            store.send(.signInWithAppleTapped)
-                        }
-                    } label: {
-                        HStack(spacing: SaviaSpacing.md) {
-                            ZStack {
-                                Circle()
-                                    .fill(SaviaColors.inkPrimary)
-                                    .frame(width: 40, height: 40)
-                                Image(systemName: "apple.logo")
-                                    .font(.system(size: 18))
-                                    .foregroundStyle(Color.white)
-                            }
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(store.isSignedIn ? displayTitle : strings.settingsSignInTitle)
-                                    .font(SaviaTypography.uiButton)
-                                    .foregroundStyle(SaviaColors.inkPrimary)
-                                Text(store.isSignedIn ? strings.settingsSignedInSubtitle : strings.settingsSignInSubtitle)
-                                    .font(SaviaTypography.uiCaption)
-                                    .foregroundStyle(SaviaColors.inkSecondary)
-                            }
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(SaviaColors.inkTertiary)
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
+                    .padding(.vertical, 4)
                 }
+                .buttonStyle(.plain)
+                .listRowBackground(SaviaColors.surfaceCard)
+            } else {
+                SignInWithAppleButton(.signIn) { request in
+                    request.requestedScopes = [.fullName]
+                } onCompletion: { result in
+                    handleAppleSignInResult(result)
+                }
+                .signInWithAppleButtonStyle(.black)
+                .frame(height: 50)
+                .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+                .listRowBackground(Color.clear)
+            }
+        } header: {
+            Text(strings.settingsSectionAccount)
+        } footer: {
+            if !store.isSignedIn {
+                Text(strings.settingsSignInSubtitle)
+                    .foregroundStyle(SaviaColors.inkTertiary)
             }
         }
+    }
+
+    private func preferencesSection(strings: SaviaStrings) -> some View {
+        let reminderSummary = strings.formatHHMM(store.reminderTimeHHMM)
+        let quietSummary = "\(strings.formatHHMM(store.quietHoursStartHHMM))–\(strings.formatHHMM(store.quietHoursEndHHMM))"
+
+        return Section(strings.settingsSectionPreferences) {
+            preferenceRow(
+                icon: "globe",
+                squircleColor: SaviaColors.waterPrimary,
+                title: strings.settingsLanguage,
+                value: store.language.nativeName
+            ) {
+                store.send(.languageRowTapped)
+            }
+
+            preferenceRow(
+                icon: "bell.fill",
+                squircleColor: SaviaColors.sagePrimary,
+                title: strings.settingsReminders,
+                value: reminderSummary
+            ) {
+                reminderDraftDate = Self.dateFromHHMM(store.reminderTimeHHMM)
+                store.send(.remindersRowTapped)
+            }
+
+            preferenceRow(
+                icon: "moon.fill",
+                squircleColor: SaviaColors.inkSecondary,
+                title: strings.settingsQuietHours,
+                value: quietSummary
+            ) {
+                quietStartDraftDate = Self.dateFromHHMM(store.quietHoursStartHHMM)
+                quietEndDraftDate = Self.dateFromHHMM(store.quietHoursEndHHMM)
+                store.send(.quietHoursRowTapped)
+            }
+
+            preferenceRow(
+                icon: "ruler",
+                squircleColor: SaviaColors.ochrePrimary,
+                title: strings.settingsUnits,
+                value: store.unit.displayName(in: store.language)
+            ) {
+                store.send(.unitsRowTapped)
+            }
+        }
+    }
+
+    private func membershipSection(strings: SaviaStrings) -> some View {
+        Section(strings.settingsSectionMembership) {
+            preferenceRow(
+                icon: "leaf.fill",
+                squircleColor: SaviaColors.sagePrimary,
+                title: store.entitlement.isProActive
+                    ? strings.settingsManageSubscription
+                    : strings.settingsUpgradeTitle,
+                value: nil
+            ) {
+                store.send(.upgradeRowTapped)
+            }
+
+            Button {
+                store.send(.restorePurchasesTapped)
+            } label: {
+                Text(strings.settingsRestorePurchases)
+                    .font(SaviaTypography.chatBody)
+                    .foregroundStyle(SaviaColors.sageText)
+            }
+            .listRowBackground(SaviaColors.surfaceCard)
+        }
+    }
+
+    private func yourDataSection(strings: SaviaStrings) -> some View {
+        Section {
+            Button {
+                store.send(.exportJournalRowTapped)
+            } label: {
+                HStack {
+                    Text(strings.settingsExportJournal)
+                        .font(SaviaTypography.chatBody)
+                        .foregroundStyle(SaviaColors.inkPrimary)
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(SaviaColors.inkTertiary)
+                }
+            }
+            .buttonStyle(.plain)
+            .listRowBackground(SaviaColors.surfaceCard)
+
+            Button(role: .destructive) {
+                store.send(.deleteAccountRowTapped)
+            } label: {
+                Text(store.isSignedIn ? strings.settingsDeleteAccount : strings.settingsDeleteAllData)
+                    .font(SaviaTypography.chatBody)
+                    .foregroundStyle(SaviaColors.terracottaText)
+            }
+            .listRowBackground(SaviaColors.surfaceCard)
+        } header: {
+            Text(strings.settingsSectionYourData)
+        } footer: {
+            HStack(spacing: SaviaSpacing.sm) {
+                Text(strings.settingsAboutVersion)
+                    .onLongPressGesture {
+                        #if DEBUG
+                        store.send(.openDebugDiagnosticsTapped)
+                        #endif
+                    }
+                Text("·")
+                Button(strings.settingsPrivacy) {
+                    store.send(.privacyTapped)
+                }
+                .buttonStyle(.plain)
+                Text("·")
+                Button(strings.settingsTerms) {
+                    store.send(.termsTapped)
+                }
+                .buttonStyle(.plain)
+            }
+            .font(SaviaTypography.captionTabular)
+            .foregroundStyle(SaviaColors.inkSecondary)
+            .frame(maxWidth: .infinity, alignment: .center)
+            .padding(.top, SaviaSpacing.lg)
+            .padding(.bottom, SaviaSpacing.xxl)
+        }
+    }
+
+    private func preferenceRow(
+        icon: String,
+        squircleColor: Color,
+        title: String,
+        value: String?,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: SaviaSpacing.md) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(squircleColor)
+                        .frame(width: 29, height: 29)
+                    Image(systemName: icon)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Color.white)
+                }
+
+                Text(title)
+                    .font(SaviaTypography.chatBody)
+                    .foregroundStyle(SaviaColors.inkPrimary)
+                    .lineLimit(1)
+
+                Spacer(minLength: 8)
+
+                if let value {
+                    Text(value)
+                        .font(SaviaTypography.chatBody)
+                        .foregroundStyle(SaviaColors.inkSecondary)
+                        .saviaTabularNumerals()
+                        .lineLimit(1)
+                }
+
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(SaviaColors.inkTertiary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .listRowBackground(SaviaColors.surfaceCard)
     }
 
     private func handleAppleSignInResult(_ result: Result<ASAuthorization, Error>) {
@@ -191,214 +354,20 @@ public struct SettingsView: View {
             }
             store.send(.appleCredentialReceived(payload, displayName: formattedName))
         case .failure:
-            store.send(.appleSignInFailed(.unauthorized))
-        }
-    }
-
-    private func preferencesSection(strings: SaviaStrings) -> some View {
-        let reminderSummary = "\(strings.settingsRemindersDailyPrefix) · \(strings.formatHHMM(store.reminderTimeHHMM))"
-        let quietSummary = "\(strings.formatHHMM(store.quietHoursStartHHMM)) – \(strings.formatHHMM(store.quietHoursEndHHMM))"
-
-        return VStack(alignment: .leading, spacing: SaviaSpacing.sm) {
-            sectionHeader(strings.settingsSectionPreferences)
-            SaviaWhiteCard(cornerRadius: SaviaRadius.lg, padding: SaviaSpacing.sm) {
-                VStack(spacing: 0) {
-                    settingsRow(
-                        icon: "globe",
-                        iconColor: SaviaColors.waterPrimary,
-                        iconBg: SaviaColors.waterTint,
-                        title: strings.settingsLanguage,
-                        trailingValue: store.language.nativeName
-                    ) {
-                        store.send(.languageRowTapped)
-                    }
-
-                    rowDivider
-
-                    settingsRow(
-                        icon: "bell.fill",
-                        iconColor: SaviaColors.sagePrimary,
-                        iconBg: SaviaColors.sageTint,
-                        title: strings.settingsReminders,
-                        trailingValue: reminderSummary
-                    ) {
-                        reminderDraftDate = Self.dateFromHHMM(store.reminderTimeHHMM)
-                        store.send(.remindersRowTapped)
-                    }
-
-                    rowDivider
-
-                    settingsRow(
-                        icon: "moon.fill",
-                        iconColor: SaviaColors.inkSecondary,
-                        iconBg: SaviaColors.surfaceRecessed,
-                        title: strings.settingsQuietHours,
-                        trailingValue: quietSummary
-                    ) {
-                        quietStartDraftDate = Self.dateFromHHMM(store.quietHoursStartHHMM)
-                        quietEndDraftDate = Self.dateFromHHMM(store.quietHoursEndHHMM)
-                        store.send(.quietHoursRowTapped)
-                    }
-
-                    rowDivider
-
-                    settingsRow(
-                        icon: "ruler",
-                        iconColor: SaviaColors.ochrePrimary,
-                        iconBg: SaviaColors.ochreTint,
-                        title: strings.settingsUnits,
-                        trailingValue: store.unit.displayName(in: store.language)
-                    ) {
-                        store.send(.unitsRowTapped)
-                    }
-                }
+            if !store.isLiveAPIMode {
+                store.send(.signInWithAppleTapped)
+            } else {
+                store.send(.appleSignInFailed(.unauthorized))
             }
         }
     }
 
-    private func membershipSection(strings: SaviaStrings) -> some View {
-        VStack(alignment: .leading, spacing: SaviaSpacing.sm) {
-            sectionHeader(strings.settingsSectionMembership)
-            SaviaWhiteCard(cornerRadius: SaviaRadius.lg, padding: SaviaSpacing.sm) {
-                VStack(spacing: 0) {
-                    settingsRow(
-                        icon: "leaf.circle.fill",
-                        iconColor: SaviaColors.sagePrimary,
-                        iconBg: SaviaColors.sageTint,
-                        title: store.entitlement.isProActive
-                            ? strings.settingsManageSubscription
-                            : strings.settingsUpgradeTitle,
-                        trailingValue: nil
-                    ) {
-                        store.send(.upgradeRowTapped)
-                    }
-                    rowDivider
-                    settingsRow(
-                        icon: "arrow.clockwise",
-                        iconColor: SaviaColors.waterPrimary,
-                        iconBg: SaviaColors.waterTint,
-                        title: strings.settingsRestorePurchases,
-                        trailingValue: nil
-                    ) {
-                        store.send(.restorePurchasesTapped)
-                    }
-                }
-            }
-        }
-    }
-
-    private func yourDataSection(strings: SaviaStrings) -> some View {
-        VStack(alignment: .leading, spacing: SaviaSpacing.sm) {
-            sectionHeader(strings.settingsSectionYourData)
-            SaviaWhiteCard(cornerRadius: SaviaRadius.lg, padding: SaviaSpacing.sm) {
-                VStack(spacing: 0) {
-                    settingsRow(
-                        icon: "square.and.arrow.down",
-                        iconColor: SaviaColors.inkSecondary,
-                        iconBg: SaviaColors.surfaceRecessed,
-                        title: strings.settingsExportJournal,
-                        trailingValue: nil
-                    ) {
-                        store.send(.exportJournalRowTapped)
-                    }
-
-                    rowDivider
-
-                    settingsRow(
-                        icon: "trash",
-                        iconColor: SaviaColors.terracottaPrimary,
-                        iconBg: SaviaColors.terracottaTint,
-                        title: strings.settingsDeleteAccount,
-                        titleColor: SaviaColors.terracottaPrimary,
-                        trailingValue: nil
-                    ) {
-                        store.send(.deleteAccountRowTapped)
-                    }
-                }
-            }
-        }
-    }
-
-    private func aboutFooter(strings: SaviaStrings) -> some View {
-        HStack(spacing: SaviaSpacing.sm) {
-            Text(strings.settingsAboutVersion)
-                .onLongPressGesture {
-                    #if DEBUG
-                    store.send(.openDebugDiagnosticsTapped)
-                    #endif
-                }
-            Text("·")
-            Button(strings.settingsPrivacy) {
-                store.send(.privacyTapped)
-            }
-            .buttonStyle(.plain)
-            Text("·")
-            Button(strings.settingsTerms) {
-                store.send(.termsTapped)
-            }
-            .buttonStyle(.plain)
-        }
-        .font(SaviaTypography.uiCaption)
-        .foregroundStyle(SaviaColors.inkTertiary)
-        .frame(maxWidth: .infinity, alignment: .center)
-        .padding(.top, SaviaSpacing.sm)
-    }
-
-    private func sectionHeader(_ text: String) -> some View {
-        Text(text)
-            .font(SaviaTypography.uiPill)
-            .tracking(0.6)
-            .foregroundStyle(SaviaColors.inkTertiary)
-            .padding(.leading, 4)
-    }
-
-    private var rowDivider: some View {
-        Divider()
-            .overlay(SaviaColors.borderDivider)
-            .padding(.leading, 56)
-    }
-
-    private func settingsRow(
-        icon: String,
-        iconColor: Color,
-        iconBg: Color,
-        title: String,
-        titleColor: Color = SaviaColors.inkPrimary,
-        trailingValue: String?,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            HStack(spacing: SaviaSpacing.md) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .fill(iconBg)
-                        .frame(width: 32, height: 32)
-                    Image(systemName: icon)
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(iconColor)
-                }
-                Text(title)
-                    .font(SaviaTypography.uiButton)
-                    .foregroundStyle(titleColor)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.9)
-                Spacer(minLength: 6)
-                if let trailingValue {
-                    Text(trailingValue)
-                        .font(SaviaTypography.uiCaption)
-                        .foregroundStyle(SaviaColors.inkSecondary)
-                        .saviaTabularNumerals()
-                        .lineLimit(1)
-                }
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(SaviaColors.inkTertiary)
-            }
-            .padding(.horizontal, SaviaSpacing.sm)
-            .padding(.vertical, 10)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
+    private func monogramInitials(from name: String) -> String {
+        let parts = name
+            .split(whereSeparator: { $0.isWhitespace })
+            .prefix(2)
+            .compactMap { $0.first.map { String($0).uppercased() } }
+        return parts.isEmpty ? "S" : parts.joined()
     }
 
     static func dateFromHHMM(_ hhmm: String) -> Date {

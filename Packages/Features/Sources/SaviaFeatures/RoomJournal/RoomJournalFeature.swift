@@ -10,7 +10,7 @@ import Sharing
 @Reducer
 public struct RoomJournalFeature: Sendable {
     @ObservableState
-    public struct State: Equatable {
+    public struct State: Equatable, Sendable {
         @Shared(.appStorage(AppGroupConstants.appLanguageKey)) public var language: AppLanguage = .en
         @Shared(.appStorage(AppGroupConstants.measurementUnitKey)) public var unit: MeasurementUnit = .metric
 
@@ -40,6 +40,10 @@ public struct RoomJournalFeature: Sendable {
         public func plantName(for plantId: String) -> String {
             plants.first(where: { $0.id == plantId })?.nickname ?? ""
         }
+
+        public func plant(for plantId: String) -> PlantRecord? {
+            plants.first(where: { $0.id == plantId })
+        }
     }
 
     public enum Action: Equatable, Sendable {
@@ -59,6 +63,7 @@ public struct RoomJournalFeature: Sendable {
 
         @CasePathable
         public enum Delegate: Equatable, Sendable {
+            case openPlantDetail(PlantRecord)
             case openPlantChat(PlantRecord)
             case openRoomChat(RoomRecord)
             case dismiss
@@ -135,7 +140,7 @@ public struct RoomJournalFeature: Sendable {
                 return .none
 
             case let .plantTileTapped(plant):
-                return .send(.delegate(.openPlantChat(plant)))
+                return .send(.delegate(.openPlantDetail(plant)))
 
             case .askSaviaTapped:
                 return .send(.delegate(.openRoomChat(state.room)))

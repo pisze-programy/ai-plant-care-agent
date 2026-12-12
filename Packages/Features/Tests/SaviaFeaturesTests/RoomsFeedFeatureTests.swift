@@ -64,8 +64,11 @@ struct RoomsFeedFeatureTests {
         let updatedMonstera = try #require(store.state.plants.first(where: { $0.id == monstera.id }))
         #expect(updatedMonstera.healthStatus == .healthy)
         #expect(updatedMonstera.lastWateredAt == nowMs)
-        #expect(updatedMonstera.nextCheckAt == nowMs + 8 * 86_400_000)
+        #expect(updatedMonstera.nextCheckAt == nowMs + 9 * 86_400_000)
+        #expect(!updatedMonstera.canQuickWater(nowMs: nowMs))
         #expect(store.state.duePlants.count == 1)
+        #expect(store.state.waterDuePlants.isEmpty)
+        #expect(store.state.watchingDuePlants.count == 1)
         #expect(store.state.duePlants.first?.id == MockBotanicalSeed.ficusId)
         #expect(capturedSnapshots.value.last?.duePlants.count == 1)
     }
@@ -140,7 +143,7 @@ struct RoomsFeedFeatureTests {
             if let idx = $0.plants.firstIndex(where: { $0.id == monstera.id }) {
                 $0.plants[idx].healthStatus = .healthy
                 $0.plants[idx].lastWateredAt = nowMs
-                $0.plants[idx].nextCheckAt = nowMs + 8 * 86_400_000
+                $0.plants[idx].nextCheckAt = nowMs + 9 * 86_400_000
                 $0.plants[idx].updatedAt = nowMs
             }
         }
@@ -219,5 +222,31 @@ struct RoomsFeedFeatureTests {
         #expect(careLogCalls.value == [monstera.id])
         let remainingJobs = try await db.fetchUpcomingProactiveJobs(nil)
         #expect(!remainingJobs.contains(where: { $0.plantId == monstera.id && $0.jobType == .waterCheck }))
+    }
+
+    @Test("Every plant appears exactly once on Home across Today and Room cards")
+    func everyPlantAppearsExactlyOnceOnHome() {
+        let fixedNow = Date(timeIntervalSince1970: 1_765_441_800)
+        let nowMs = Int64(fixedNow.timeIntervalSince1970 * 1000)
+        let rooms = MockBotanicalSeed.makeDefaultRooms(nowMs: nowMs)
+        let plants = MockBotanicalSeed.makeDefaultPlants(nowMs: nowMs)
+        let state = RoomsFeedFeature.State(rooms: rooms, plants: plants, currentDate: fixedNow)
+
+        let dueIds = state.duePlantIds
+        #expect(dueIds.count == 2)
+        #expect(state.waterDuePlants.map(\.id) == [MockBotanicalSeed.monsteraId])
+        #expect(state.watchingDuePlants.map(\.id) == [MockBotanicalSeed.ficusId])
+        #expect(state.duePlants(inRoomId: MockBotanicalSeed.livingRoomId).count == 2)
+
+        var renderedIds = Array(dueIds)
+        for room in rooms {
+            let roomRows = state.nonDuePlants(inRoomId: room.id)
+            for plant in roomRows {
+                #expect(!dueIds.contains(plant.id))
+                renderedIds.append(plant.id)
+            }
+        }
+        #expect(Set(renderedIds).count == renderedIds.count)
+        #expect(Set(renderedIds) == Set(plants.map(\.id)))
     }
 }

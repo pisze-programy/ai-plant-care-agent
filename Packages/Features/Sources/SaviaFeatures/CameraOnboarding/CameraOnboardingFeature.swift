@@ -4,11 +4,13 @@ import CorePersistence
 import CoreSync
 import Dependencies
 import Foundation
+import OSLog
 import SaviaMedia
 import Sharing
 
 @Reducer
 public struct CameraOnboardingFeature: Sendable {
+    private static let logger = Logger(subsystem: "com.piszeprogramy.savia", category: "CameraOnboarding")
     public enum Stage: Equatable, Sendable {
         case capture
         case identifying
@@ -76,7 +78,7 @@ public struct CameraOnboardingFeature: Sendable {
         case askSaviaToIdentifyTapped
         case saveSingleTapped
         case saveAndAddAnotherTapped
-        case plantSaved(batchContinue: Bool)
+        case plantSaved(batchContinue: Bool, errorMessage: String?)
         case closeTapped
         case delegate(Delegate)
 
@@ -335,8 +337,12 @@ public struct CameraOnboardingFeature: Sendable {
             case .saveAndAddAnotherTapped:
                 return persistSelectedPlant(state: &state, batchContinue: true)
 
-            case let .plantSaved(batchContinue):
+            case let .plantSaved(batchContinue, errorMessage):
                 state.isSaving = false
+                if let errorMessage {
+                    state.stage = .error(errorMessage)
+                    return .none
+                }
                 state.savedBatchCount += 1
                 if batchContinue {
                     state.stage = .capture
@@ -382,85 +388,91 @@ public struct CameraOnboardingFeature: Sendable {
         let newRoomId = "room-\(uuid().uuidString.lowercased())"
         let jobId = "job-\(uuid().uuidString.lowercased())"
         let strings = SaviaStrings(language)
+        let errorFallback = strings.persistenceSaveError
 
         return .run { send in
-            let user: UserRecord
-            if let existingUser = try? await databaseClient.fetchPrimaryUser() {
-                user = existingUser
-            } else {
-                user = MockBotanicalSeed.makeDefaultUser(nowMs: nowMs, language: language, unit: unit)
-                try? await databaseClient.upsertUser(user)
-            }
+            do {
+                let user: UserRecord
+                if let existingUser = try await databaseClient.fetchPrimaryUser() {
+                    user = existingUser
+                } else {
+                    user = MockBotanicalSeed.makeDefaultUser(nowMs: nowMs, language: language, unit: unit)
+                    try await databaseClient.upsertUser(user)
+                }
 
-            let resolvedRoom: RoomRecord
-            if let matched = existingRooms.first(where: {
-                strings.localizedRoomName($0.name).caseInsensitiveCompare(selectedRoomName) == .orderedSame
-                    || $0.name.caseInsensitiveCompare(selectedRoomName) == .orderedSame
-            }) {
-                resolvedRoom = matched
-            } else {
-                let created = RoomRecord(
-                    id: newRoomId,
+                let resolvedRoom: RoomRecord
+                if let matched = existingRooms.first(where: {
+                    strings.localizedRoomName($0.name).caseInsensitiveCompare(selectedRoomName) == .orderedSame
+                        || $0.name.caseInsensitiveCompare(selectedRoomName) == .orderedSame
+                }) {
+                    resolvedRoom = matched
+                } else {
+                    let created = RoomRecord(
+                        id: newRoomId,
+                        userId: user.id,
+                        name: selectedRoomName,
+                        lightNotes: candidate.careProfile.lightExposure.consumerCaption(in: language),
+                        createdAt: nowMs,
+                        updatedAt: nowMs
+                    )
+                    try await databaseClient.upsertRoom(created)
+                    resolvedRoom = created
+                }
+
+                let nextCheckAt = nowMs + Int64(candidate.careProfile.baseCheckIntervalDays) * 86_400_000
+                let initialHealth: PlantHealthStatus =
+                    (candidate.careProfile.activeRecoveryPlan != nil || candidate.careProfile.waterVolumeMl == nil)
+                    ? .watch
+                    : .healthy
+                let plant = PlantRecord(
+                    id: plantId,
                     userId: user.id,
-                    name: selectedRoomName,
-                    lightNotes: candidate.careProfile.lightExposure.consumerCaption(in: language),
+                    roomId: resolvedRoom.id,
+                    nickname: candidate.commonName,
+                    speciesCommon: candidate.commonName,
+                    speciesScientific: candidate.scientificName,
+                    careProfile: candidate.careProfile,
+                    healthStatus: initialHealth,
+                    primaryPhotoId: ingestedPhoto?.id,
+                    lastWateredAt: nil,
+                    nextCheckAt: nextCheckAt,
                     createdAt: nowMs,
                     updatedAt: nowMs
                 )
-                try? await databaseClient.upsertRoom(created)
-                resolvedRoom = created
-            }
+                try await databaseClient.upsertPlant(plant)
 
-            let nextCheckAt = nowMs + Int64(candidate.careProfile.baseCheckIntervalDays) * 86_400_000
-            let initialHealth: PlantHealthStatus =
-                (candidate.careProfile.activeRecoveryPlan != nil || candidate.careProfile.waterVolumeMl == nil)
-                ? .watch
-                : .healthy
-            let plant = PlantRecord(
-                id: plantId,
-                userId: user.id,
-                roomId: resolvedRoom.id,
-                nickname: candidate.commonName,
-                speciesCommon: candidate.commonName,
-                speciesScientific: candidate.scientificName,
-                careProfile: candidate.careProfile,
-                healthStatus: initialHealth,
-                primaryPhotoId: ingestedPhoto?.id,
-                lastWateredAt: nil,
-                nextCheckAt: nextCheckAt,
-                createdAt: nowMs,
-                updatedAt: nowMs
-            )
-            try? await databaseClient.upsertPlant(plant)
-
-            if var photo = ingestedPhoto {
-                photo.plantId = plantId
-                photo.roomId = resolvedRoom.id
-                photo.userId = user.id
-                try? await databaseClient.upsertPhoto(photo)
-                if let pair = compressedPair {
-                    try? await mediaClient.savePhotoPair(pair, photo.id)
+                if var photo = ingestedPhoto {
+                    photo.plantId = plantId
+                    photo.roomId = resolvedRoom.id
+                    photo.userId = user.id
+                    try await databaseClient.upsertPhoto(photo)
+                    if let pair = compressedPair {
+                        try await mediaClient.savePhotoPair(pair, photo.id)
+                    }
                 }
+
+                let firstGoal = language == .pl
+                    ? "Sprawdź ziemię: \(candidate.commonName)"
+                    : "Soil check for \(candidate.commonName)"
+                let firstJob = ProactiveJobRecord(
+                    id: jobId,
+                    userId: user.id,
+                    roomId: resolvedRoom.id,
+                    plantId: plantId,
+                    jobType: .waterCheck,
+                    dueAt: nextCheckAt,
+                    promptGoal: firstGoal,
+                    status: .pending,
+                    createdAt: nowMs,
+                    updatedAt: nowMs
+                )
+                try await databaseClient.upsertProactiveJob(firstJob)
+
+                await send(.plantSaved(batchContinue: batchContinue, errorMessage: nil))
+            } catch {
+                Self.logger.error("Failed persisting onboarded plant: \(error.localizedDescription)")
+                await send(.plantSaved(batchContinue: batchContinue, errorMessage: errorFallback))
             }
-
-            let firstGoal = language == .pl
-                ? "Sprawdź ziemię: \(candidate.commonName)"
-                : "Soil check for \(candidate.commonName)"
-            let firstJob = ProactiveJobRecord(
-                id: jobId,
-                userId: user.id,
-                roomId: resolvedRoom.id,
-                plantId: plantId,
-                jobType: .waterCheck,
-                dueAt: nextCheckAt,
-                promptGoal: firstGoal,
-                status: .pending,
-                createdAt: nowMs,
-                updatedAt: nowMs
-            )
-            try? await databaseClient.upsertProactiveJob(firstJob)
-
-            await send(.plantSaved(batchContinue: batchContinue))
         }
     }
 }

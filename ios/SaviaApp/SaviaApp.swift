@@ -4,6 +4,7 @@ import CoreNotifications
 import CorePersistence
 import CoreSync
 import Dependencies
+import DesignSystem
 import SaviaFeatures
 import Sharing
 import SwiftUI
@@ -14,7 +15,9 @@ struct SaviaApp: App {
     private let store: StoreOf<AppFeature>
     private let notificationDelegate: SaviaNotificationDelegate
 
+    @MainActor
     init() {
+        SaviaNavigationAppearance.configureSerifLargeTitles()
         let appGroupDefaults = UserDefaults(suiteName: AppGroupConstants.suiteName) ?? .standard
         prepareDependencies {
             $0.defaultAppStorage = appGroupDefaults
@@ -60,6 +63,10 @@ struct SaviaApp: App {
     @MainActor
     private static func applyDebugLaunchArgumentsIfPresent(store: StoreOf<AppFeature>) {
         let args = ProcessInfo.processInfo.arguments
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        let language = store.language
+        let unit = store.unit
+
         if args.contains("--demo-plants") {
             store.send(.roomsFeed(.loadDemoCollectionTapped))
         }
@@ -68,24 +75,36 @@ struct SaviaApp: App {
         } else if args.contains("--tab=settings") {
             store.send(.tabSelected(.settings))
         }
+        if args.contains("--seed-pl-chat") {
+            store.send(.tabSelected(.chat))
+            store.send(.agentChat(.seedShowcaseThread))
+        }
         if args.contains("--open-language") {
             store.send(.tabSelected(.settings))
             store.send(.settings(.languageRowTapped))
         }
-        if args.contains("--open-camera") {
+        if args.contains("--open-camera-review") {
+            store.send(.openCameraReviewSample)
+        } else if args.contains("--open-camera") {
             store.send(.cameraOrbTapped)
         }
         if args.contains("--open-journal") {
-            let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
-            let language = store.language
             if let livingRoom = MockBotanicalSeed.makeDefaultRooms(nowMs: nowMs, language: language).first {
                 store.send(.roomsFeed(.delegate(.openRoomJournal(livingRoom))))
             }
         }
+        if args.contains("--open-plant-detail") || args.contains("--open-plant-detail=monstera") {
+            let plants = MockBotanicalSeed.makeDefaultPlants(nowMs: nowMs, language: language, unit: unit)
+            if let monstera = plants.first(where: { $0.id == MockBotanicalSeed.monsteraId }) {
+                store.send(.roomsFeed(.delegate(.openPlantDetail(monstera))))
+            }
+        } else if args.contains("--open-plant-detail=ficus") {
+            let plants = MockBotanicalSeed.makeDefaultPlants(nowMs: nowMs, language: language, unit: unit)
+            if let ficus = plants.first(where: { $0.id == MockBotanicalSeed.ficusId }) {
+                store.send(.roomsFeed(.delegate(.openPlantDetail(ficus))))
+            }
+        }
         if args.contains("--open-ficus-help") {
-            let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
-            let language = store.language
-            let unit = store.unit
             let plants = MockBotanicalSeed.makeDefaultPlants(nowMs: nowMs, language: language, unit: unit)
             if let ficus = plants.first(where: { $0.id == MockBotanicalSeed.ficusId }) {
                 store.send(.roomsFeed(.delegate(.openPlantChat(ficus))))

@@ -5,11 +5,13 @@ import CorePersistence
 import CoreSync
 import Dependencies
 import Foundation
+import OSLog
 import SaviaMedia
 import Sharing
 
 @Reducer
 public struct SettingsFeature: Sendable {
+    private static let logger = Logger(subsystem: "com.piszeprogramy.savia", category: "Settings")
     public struct ExportedJournalResult: Equatable, Sendable {
         public let url: URL
         public let byteCount: Int
@@ -171,11 +173,12 @@ public struct SettingsFeature: Sendable {
                 return .run { send in
                     do {
                         let session = try await authClient.mockSignInForSimulator()
-                        try? await databaseClient.upsertUser(session.user)
+                        try await databaseClient.upsertUser(session.user)
                         await send(.signInCompleted(.success(session)))
                     } catch let error as SaviaError {
                         await send(.signInCompleted(.failure(error)))
                     } catch {
+                        Self.logger.error("Sign in persistence failed: \(error.localizedDescription)")
                         await send(.signInCompleted(.failure(.serverUnavailable)))
                     }
                 }
@@ -187,11 +190,12 @@ public struct SettingsFeature: Sendable {
                 return .run { send in
                     do {
                         let session = try await authClient.completeAppleSignIn(payload)
-                        try? await databaseClient.upsertUser(session.user)
+                        try await databaseClient.upsertUser(session.user)
                         await send(.signInCompleted(.success(session)))
                     } catch let error as SaviaError {
                         await send(.signInCompleted(.failure(error)))
                     } catch {
+                        Self.logger.error("Apple sign in persistence failed: \(error.localizedDescription)")
                         await send(.signInCompleted(.failure(.serverUnavailable)))
                     }
                 }
@@ -454,8 +458,10 @@ public struct SettingsFeature: Sendable {
             LanguagePickerFeature()
         }
     }
+}
 
-    private func performHardAccountDeletion(
+extension SettingsFeature {
+    func performHardAccountDeletion(
         state: inout State,
         freshIdentityToken: String?
     ) -> Effect<Action> {
@@ -487,7 +493,7 @@ public struct SettingsFeature: Sendable {
         }
     }
 
-    private func syncSchedulePreferences(state: State) -> Effect<Action> {
+    func syncSchedulePreferences(state: State) -> Effect<Action> {
         let patch = PreferencesPatchRequest(
             reminderTime: state.reminderTimeHHMM,
             quietHoursStart: state.quietHoursStartHHMM,
@@ -497,7 +503,7 @@ public struct SettingsFeature: Sendable {
         return persistAndSyncPreferences(patch: patch, state: state)
     }
 
-    private func persistAndSyncPreferences(
+    func persistAndSyncPreferences(
         patch: PreferencesPatchRequest,
         state: State
     ) -> Effect<Action> {
@@ -511,31 +517,39 @@ public struct SettingsFeature: Sendable {
 
         return .run { _ in
             // 1. Update local SQLite user preferences immediately.
-            if var user = try? await databaseClient.fetchPrimaryUser() {
-                user.preferredLanguage = language
-                user.measurementUnit = unit
-                user.reminderTime = reminder
-                user.quietHoursStart = quietStart
-                user.quietHoursEnd = quietEnd
-                user.timezone = TimeZone.current.identifier
-                user.updatedAt = nowMs
-                try? await databaseClient.upsertUser(user)
+            do {
+                if var user = try await databaseClient.fetchPrimaryUser() {
+                    user.preferredLanguage = language
+                    user.measurementUnit = unit
+                    user.reminderTime = reminder
+                    user.quietHoursStart = quietStart
+                    user.quietHoursEnd = quietEnd
+                    user.timezone = TimeZone.current.identifier
+                    user.updatedAt = nowMs
+                    try await databaseClient.upsertUser(user)
+                }
+            } catch {
+                Self.logger.error("Failed persisting local user preferences: \(error.localizedDescription)")
             }
 
             // 2. Push to cloud or enqueue offline patch if offline/unreachable.
             do {
                 _ = try await apiClient.updatePreferences(patch)
             } catch {
-                if let encoded = try? JSONEncoder().encode(patch),
-                   let json = String(data: encoded, encoding: .utf8) {
-                    let item = OfflineQueueItem(
-                        id: "offline-pref-\(nowMs)-\(UUID().uuidString.lowercased())",
-                        kind: .preferencesPatch,
-                        payloadJson: json,
-                        idempotencyKey: "pref-\(nowMs)",
-                        createdAt: nowMs
-                    )
-                    try? await databaseClient.enqueueOfflineItem(item)
+                do {
+                    if let encoded = try? JSONEncoder().encode(patch),
+                       let json = String(data: encoded, encoding: .utf8) {
+                        let item = OfflineQueueItem(
+                            id: "offline-pref-\(nowMs)-\(UUID().uuidString.lowercased())",
+                            kind: .preferencesPatch,
+                            payloadJson: json,
+                            idempotencyKey: "pref-\(nowMs)",
+                            createdAt: nowMs
+                        )
+                        try await databaseClient.enqueueOfflineItem(item)
+                    }
+                } catch {
+                    Self.logger.error("Failed queueing offline preference patch: \(error.localizedDescription)")
                 }
             }
 

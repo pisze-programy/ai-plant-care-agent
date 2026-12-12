@@ -56,10 +56,11 @@ public struct LanguagePickerFeature: Sendable {
     }
 }
 
-/// Native iOS 26 searchable Liquid Glass Language Picker Sheet (`07-language-sheet.png`).
+/// Native iOS 26 searchable Language Picker Sheet using `NavigationStack`, `List`, and `.searchable`.
 /// Scales cleanly from 2 languages to 30+ languages without segmented toggle buttons.
 public struct LanguagePickerView: View {
     @Bindable var store: StoreOf<LanguagePickerFeature>
+    @State private var selectionTrigger: Int = 0
 
     public init(store: StoreOf<LanguagePickerFeature>) {
         self.store = store
@@ -67,106 +68,87 @@ public struct LanguagePickerView: View {
 
     public var body: some View {
         let strings = SaviaStrings(store.selectedLanguage)
-        VStack(alignment: .leading, spacing: SaviaSpacing.lg) {
-            HStack {
-                Text(strings.languageSheetTitle)
-                    .font(SaviaTypography.displaySheetTitle)
-                    .foregroundStyle(SaviaColors.inkPrimary)
-                Spacer()
-                Button {
-                    store.send(.closeTapped)
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(SaviaColors.inkSecondary)
-                        .frame(width: 32, height: 32)
-                        .background(SaviaColors.surfaceRecessed, in: Circle())
-                }
-                .buttonStyle(.plain)
-            }
 
-            HStack(spacing: SaviaSpacing.sm) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(SaviaColors.inkTertiary)
-                TextField(strings.languageSearchPlaceholder, text: $store.searchQuery)
-                    .font(SaviaTypography.uiBody)
-                    .foregroundStyle(SaviaColors.inkPrimary)
-                    .autocorrectionDisabled()
-                if !store.searchQuery.isEmpty {
-                    Button {
-                        store.searchQuery = ""
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(SaviaColors.inkTertiary)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .background(SaviaColors.surfaceRecessed, in: Capsule())
-
-            ScrollView {
-                SaviaWhiteCard(cornerRadius: SaviaRadius.lg, padding: SaviaSpacing.sm) {
+        NavigationStack {
+            List {
+                Section {
                     if store.filteredLanguages.isEmpty {
                         Text(strings.languageEmptySearchTitle)
-                            .font(SaviaTypography.uiBody)
+                            .font(SaviaTypography.secondary)
                             .foregroundStyle(SaviaColors.inkSecondary)
                             .frame(maxWidth: .infinity, alignment: .center)
-                            .padding(.vertical, SaviaSpacing.lg)
+                            .listRowBackground(SaviaColors.surfaceCard)
                     } else {
-                        VStack(spacing: 0) {
-                            ForEach(store.filteredLanguages) { lang in
-                                Button {
-                                    store.send(.selectLanguage(lang))
-                                } label: {
-                                    HStack {
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text(lang.nativeName)
-                                                .font(SaviaTypography.uiButton)
-                                                .foregroundStyle(SaviaColors.inkPrimary)
-                                            Text(lang.localizedName(in: store.selectedLanguage))
-                                                .font(SaviaTypography.uiCaption)
-                                                .foregroundStyle(SaviaColors.inkSecondary)
-                                        }
-                                        Spacer()
-                                        if lang == store.selectedLanguage {
-                                            Image(systemName: "checkmark.circle.fill")
-                                                .font(.system(size: 20))
-                                                .foregroundStyle(SaviaColors.sagePrimary)
-                                        }
-                                    }
-                                    .padding(.horizontal, SaviaSpacing.md)
-                                    .padding(.vertical, 12)
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-
-                                if lang.id != store.filteredLanguages.last?.id {
-                                    Divider()
-                                        .overlay(SaviaColors.borderDivider)
-                                        .padding(.horizontal, SaviaSpacing.md)
-                                }
-                            }
+                        ForEach(store.filteredLanguages) { lang in
+                            languageRow(lang: lang)
                         }
+                    }
+                } footer: {
+                    Text(strings.languageInstantNote)
+                        .foregroundStyle(SaviaColors.inkSecondary)
+                }
+            }
+            #if os(iOS)
+            .listStyle(.insetGrouped)
+            .listSectionSpacing(.compact)
+            .contentMargins(.top, 4, for: .scrollContent)
+            #endif
+            .scrollContentBackground(.hidden)
+            .background(SaviaColors.canvasCeramic.ignoresSafeArea())
+            .navigationTitle(strings.languageSheetTitle)
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(
+                text: $store.searchQuery,
+                placement: .navigationBarDrawer(displayMode: .always),
+                prompt: strings.languageSearchPlaceholder
+            )
+            #else
+            .searchable(text: $store.searchQuery, prompt: strings.languageSearchPlaceholder)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(role: .close) {
+                        store.send(.closeTapped)
                     }
                 }
             }
-            .scrollBounceBehavior(.basedOnSize)
-
-            Text(strings.languageInstantNote)
-                .font(SaviaTypography.uiCaption)
-                .foregroundStyle(SaviaColors.inkSecondary)
-
-            Spacer(minLength: 0)
-
-            Text(strings.languageGrowthNote)
-                .font(SaviaTypography.uiCaption)
-                .foregroundStyle(SaviaColors.inkTertiary)
-                .frame(maxWidth: .infinity, alignment: .center)
         }
-        .padding(SaviaSpacing.xl)
-        .background(SaviaColors.canvasCeramic.ignoresSafeArea())
+        .sensoryFeedback(.selection, trigger: selectionTrigger)
+    }
+
+    private func languageRow(lang: AppLanguage) -> some View {
+        let localized = lang.localizedName(in: store.selectedLanguage)
+        let showsSubtitle = localized.caseInsensitiveCompare(lang.nativeName) != .orderedSame
+
+        return Button {
+            selectionTrigger += 1
+            store.send(.selectLanguage(lang))
+        } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(lang.nativeName)
+                        .font(SaviaTypography.chatBody)
+                        .foregroundStyle(SaviaColors.inkPrimary)
+                    if showsSubtitle {
+                        Text(localized)
+                            .font(SaviaTypography.secondary)
+                            .foregroundStyle(SaviaColors.inkSecondary)
+                    }
+                }
+
+                Spacer()
+
+                if lang == store.selectedLanguage {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(SaviaColors.sageText)
+                }
+            }
+            .frame(minHeight: 54)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .listRowBackground(SaviaColors.surfaceCard)
     }
 }

@@ -3,7 +3,10 @@ import CoreDomain
 import CorePersistence
 import CoreSync
 import Foundation
+import OSLog
 import SaviaMedia
+
+private let chatLogger = Logger(subsystem: "com.piszeprogramy.savia", category: "AgentChat")
 
 extension AgentChatFeature {
     func reduceCore(state: inout State, action: Action) -> Effect<Action> {
@@ -69,10 +72,16 @@ extension AgentChatFeature {
             )
 
         case .openJournalTapped:
+            if let plant = state.currentPlant {
+                return .send(.delegate(.openPlantDetail(plant)))
+            }
             if let room = state.currentRoom {
                 return .send(.delegate(.openRoomJournal(room)))
             }
             return .none
+
+        case .seedShowcaseThread:
+            return startShowcaseConversation(state: &state)
 
         default:
             return nil
@@ -253,8 +262,9 @@ extension AgentChatFeature {
 
         case .composerPlusTapped:
             let plant = state.currentPlant
+            let nowMs = Int64(now.timeIntervalSince1970 * 1000)
             let waterMl: Int? = plant.flatMap { candidate in
-                candidate.canQuickWater ? candidate.careProfile?.waterVolumeMl : nil
+                candidate.canQuickWater(nowMs: nowMs) ? candidate.careProfile?.waterVolumeMl : nil
             }
             state.quickCareSheet = QuickCareSheetFeature.State(
                 suggestedWaterMl: waterMl,
@@ -288,11 +298,29 @@ extension AgentChatFeature {
                 copy.summaryText = sanitizeQuietChangeSummary(ref.summaryText)
                 return copy
             }
+            let wateredPlantIds = Set(
+                response.loggedActions
+                    .filter { $0.actionType == .water }
+                    .map(\.plantId)
+            )
+            let scopedPlant: PlantRecord? = {
+                if case let .singlePlant(plant) = state.conversationScope { return plant }
+                return nil
+            }()
+            let fallbackPlant = [scopedPlant, state.currentPlant]
+                .compactMap { $0 }
+                .max { ($0.lastWateredAt ?? 0) < ($1.lastWateredAt ?? 0) }
+            let filteredChips = Self.filterReplyChips(
+                response.quickChips,
+                wateredPlantIds: wateredPlantIds,
+                activePlant: response.updatedPlants.first(where: { $0.id == state.currentPlant?.id }) ?? fallbackPlant,
+                nowMs: Int64(now.timeIntervalSince1970 * 1000)
+            )
             let assistantItem = ChatTimelineItem(
                 id: response.assistantMessage.id,
                 kind: .assistantMessage(
                     text: response.assistantMessage.contentText,
-                    quickChips: response.quickChips,
+                    quickChips: filteredChips,
                     actionCards: response.actionCards,
                     quietChanges: sanitizedChanges
                 ),
@@ -315,14 +343,18 @@ extension AgentChatFeature {
                 if let scope {
                     await persistTimelineItem(persistItem, seq: seq, scope: scope)
                 }
-                for plant in updatedPlants {
-                    try? await databaseClient.upsertPlant(plant)
-                }
-                for logged in loggedActions {
-                    try? await databaseClient.upsertCareAction(logged)
-                    if logged.actionType == .water {
-                        try? await databaseClient.completePendingWaterChecks(logged.plantId)
+                do {
+                    for plant in updatedPlants {
+                        try await databaseClient.upsertPlant(plant)
                     }
+                    for logged in loggedActions {
+                        try await databaseClient.upsertCareAction(logged)
+                        if logged.actionType == .water {
+                            try await databaseClient.completePendingWaterChecks(logged.plantId)
+                        }
+                    }
+                } catch {
+                    chatLogger.error("Failed persisting chat turn updates: \(error.localizedDescription)")
                 }
                 if !updatedPlants.isEmpty || !loggedActions.isEmpty {
                     await send(.delegate(.plantsDidChange))
@@ -461,10 +493,10 @@ extension AgentChatFeature {
             do {
                 let response = try await undoReceiptClient.undo(auditId)
                 if let restored = response.restoredPlant {
-                    try? await databaseClient.upsertPlant(restored)
+                    try await databaseClient.upsertPlant(restored)
                 }
                 if let revertedActionId = response.revertedActionId {
-                    try? await databaseClient.markCareActionReverted(revertedActionId, response.undoneAt)
+                    try await databaseClient.markCareActionReverted(revertedActionId, response.undoneAt)
                 }
                 await send(.undoCompleted(auditId: auditId, .success(response)))
             } catch let error as SaviaError {
@@ -556,8 +588,9 @@ extension AgentChatFeature {
         switch chip.kind {
         case .sendPhoto:
             let plant = state.currentPlant
+            let nowMs = Int64(now.timeIntervalSince1970 * 1000)
             let waterMl: Int? = plant.flatMap { candidate in
-                candidate.canQuickWater ? candidate.careProfile?.waterVolumeMl : nil
+                candidate.canQuickWater(nowMs: nowMs) ? candidate.careProfile?.waterVolumeMl : nil
             }
             state.quickCareSheet = QuickCareSheetFeature.State(
                 suggestedWaterMl: waterMl,
@@ -603,12 +636,16 @@ extension AgentChatFeature {
         return .run { send in
             do {
                 let response = try await apiClient.logCareAction(request)
-                try? await databaseClient.upsertCareAction(response.careAction)
-                if actionType == .water {
-                    try? await databaseClient.completePendingWaterChecks(targetPlantId)
-                }
-                if let updated = response.updatedPlant {
-                    try? await databaseClient.upsertPlant(updated)
+                do {
+                    try await databaseClient.upsertCareAction(response.careAction)
+                    if actionType == .water {
+                        try await databaseClient.completePendingWaterChecks(targetPlantId)
+                    }
+                    if let updated = response.updatedPlant {
+                        try await databaseClient.upsertPlant(updated)
+                    }
+                } catch {
+                    chatLogger.error("Failed persisting chip care action: \(error.localizedDescription)")
                 }
                 await send(
                     .chipCareLogged(
@@ -632,20 +669,28 @@ extension AgentChatFeature {
                     performedAt: nowMs,
                     updatedAt: nowMs
                 )
-                try? await databaseClient.upsertCareAction(offlineAction)
-                if actionType == .water {
-                    try? await databaseClient.completePendingWaterChecks(targetPlantId)
+                do {
+                    try await databaseClient.upsertCareAction(offlineAction)
+                    if actionType == .water {
+                        try await databaseClient.completePendingWaterChecks(targetPlantId)
+                    }
+                } catch {
+                    chatLogger.error("Failed persisting offline chip action: \(error.localizedDescription)")
                 }
-                if let encoded = try? JSONEncoder().encode(request),
-                   let json = String(data: encoded, encoding: .utf8) {
-                    let item = OfflineQueueItem(
-                        id: "offline-\(runId.uuidString.lowercased())",
-                        kind: .careAction,
-                        payloadJson: json,
-                        idempotencyKey: runId.uuidString,
-                        createdAt: nowMs
-                    )
-                    try? await databaseClient.enqueueOfflineItem(item)
+                do {
+                    if let encoded = try? JSONEncoder().encode(request),
+                       let json = String(data: encoded, encoding: .utf8) {
+                        let item = OfflineQueueItem(
+                            id: "offline-\(runId.uuidString.lowercased())",
+                            kind: .careAction,
+                            payloadJson: json,
+                            idempotencyKey: runId.uuidString,
+                            createdAt: nowMs
+                        )
+                        try await databaseClient.enqueueOfflineItem(item)
+                    }
+                } catch {
+                    chatLogger.error("Failed queueing offline chip item: \(error.localizedDescription)")
                 }
                 await send(
                     .chipCareLogged(
@@ -708,7 +753,11 @@ extension AgentChatFeature {
                     )
                 }
                 let response = try await apiClient.ingestPhoto(request)
-                try? await databaseClient.upsertPhoto(response.photo)
+                do {
+                    try await databaseClient.upsertPhoto(response.photo)
+                } catch {
+                    chatLogger.error("Failed persisting ingested photo: \(error.localizedDescription)")
+                }
                 await send(
                     .photoIngestFinished(
                         runId: runId,

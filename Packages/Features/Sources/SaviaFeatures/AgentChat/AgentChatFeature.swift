@@ -10,7 +10,7 @@ import Sharing
 @Reducer
 public struct AgentChatFeature: Sendable {
     @ObservableState
-    public struct State: Equatable {
+    public struct State: Equatable, Sendable {
         @Shared(.appStorage(AppGroupConstants.appLanguageKey)) public var language: AppLanguage = .en
         @Shared(.appStorage(AppGroupConstants.measurementUnitKey)) public var unit: MeasurementUnit = .metric
 
@@ -117,11 +117,13 @@ public struct AgentChatFeature: Sendable {
         case quickCareSheet(PresentationAction<QuickCareSheetFeature.Action>)
         case backTapped
         case openJournalTapped
+        case seedShowcaseThread
         case delegate(Delegate)
 
         @CasePathable
         public enum Delegate: Equatable, Sendable {
             case dismiss
+            case openPlantDetail(PlantRecord)
             case openRoomJournal(RoomRecord)
             case plantsDidChange
         }

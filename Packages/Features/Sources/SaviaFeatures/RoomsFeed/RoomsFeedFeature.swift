@@ -4,11 +4,14 @@ import CorePersistence
 import CoreSync
 import Dependencies
 import Foundation
+import OSLog
 import SaviaMedia
 import Sharing
 
 @Reducer
 public struct RoomsFeedFeature: Sendable {
+    private static let logger = Logger(subsystem: "com.piszeprogramy.savia", category: "RoomsFeed")
+
     @ObservableState
     public struct State: Equatable {
         @Shared(.appStorage(AppGroupConstants.appLanguageKey)) public var language: AppLanguage = .en
@@ -41,7 +44,7 @@ public struct RoomsFeedFeature: Sendable {
             plants.isEmpty && !isLoading
         }
 
-        /// Plants genuinely needing attention today (water due, soil check, or urgent care).
+        /// Plants genuinely needing attention today (water due, soil check, or recovering/watch).
         public var duePlants: [PlantRecord] {
             let nowMs = Int64(currentDate.timeIntervalSince1970 * 1000)
             return plants
@@ -62,8 +65,36 @@ public struct RoomsFeedFeature: Sendable {
                 }
         }
 
+        /// Safe-to-water due plants shown in the primary "needs water today" card.
+        public var waterDuePlants: [PlantRecord] {
+            let nowMs = Int64(currentDate.timeIntervalSince1970 * 1000)
+            return duePlants.filter { $0.canQuickWater(nowMs: nowMs) }
+        }
+
+        /// Recovering or watched plants shown in the separate calm "Keeping an eye on" section.
+        public var watchingDuePlants: [PlantRecord] {
+            let nowMs = Int64(currentDate.timeIntervalSince1970 * 1000)
+            return duePlants.filter { !$0.canQuickWater(nowMs: nowMs) }
+        }
+
+        public var duePlantIds: Set<String> {
+            Set(duePlants.map(\.id))
+        }
+
         public func plants(inRoomId roomId: String) -> [PlantRecord] {
             plants.filter { $0.roomId == roomId && $0.deletedAt == nil }
+        }
+
+        /// Plants in the room that are NOT already shown in Today or Keeping an eye on.
+        public func nonDuePlants(inRoomId roomId: String) -> [PlantRecord] {
+            let dueIds = duePlantIds
+            return plants(inRoomId: roomId).filter { !dueIds.contains($0.id) }
+        }
+
+        /// Plants in the room currently surfaced above in Today / Keeping an eye on.
+        public func duePlants(inRoomId roomId: String) -> [PlantRecord] {
+            let dueIds = duePlantIds
+            return plants(inRoomId: roomId).filter { dueIds.contains($0.id) }
         }
 
         public func roomName(for roomId: String?) -> String {
@@ -96,9 +127,14 @@ public struct RoomsFeedFeature: Sendable {
             thumbnails: [String: Data]
         )
         case loadDemoCollectionTapped
-        case demoCollectionSeeded
+        case demoCollectionSeeded(errorMessage: String?)
         case waterPlantTapped(PlantRecord)
-        case waterPlantCompleted(plantId: String, updatedPlant: PlantRecord?, queuedOffline: Bool)
+        case waterPlantCompleted(
+            plantId: String,
+            updatedPlant: PlantRecord?,
+            queuedOffline: Bool,
+            persistenceError: String?
+        )
         case dismissNotice
         case delegate(Delegate)
 
@@ -106,6 +142,7 @@ public struct RoomsFeedFeature: Sendable {
         public enum Delegate: Equatable, Sendable {
             case openCamera
             case openChat
+            case openPlantDetail(PlantRecord)
             case openPlantChat(PlantRecord)
             case openRoomJournal(RoomRecord)
         }
@@ -148,102 +185,57 @@ public struct RoomsFeedFeature: Sendable {
                 let nowMs = Int64(now.timeIntervalSince1970 * 1000)
                 let language = state.language
                 let unit = state.unit
+                let errorFallback = SaviaStrings(language).persistenceSaveError
                 return .run { send in
-                    let user = MockBotanicalSeed.makeDefaultUser(nowMs: nowMs, language: language, unit: unit)
-                    try? await databaseClient.upsertUser(user)
-                    for room in MockBotanicalSeed.makeDefaultRooms(nowMs: nowMs, language: language) {
-                        try? await databaseClient.upsertRoom(room)
+                    do {
+                        let user = MockBotanicalSeed.makeDefaultUser(nowMs: nowMs, language: language, unit: unit)
+                        try await databaseClient.upsertUser(user)
+                        for room in MockBotanicalSeed.makeDefaultRooms(nowMs: nowMs, language: language) {
+                            try await databaseClient.upsertRoom(room)
+                        }
+                        for plant in MockBotanicalSeed.makeDefaultPlants(nowMs: nowMs, language: language, unit: unit) {
+                            try await databaseClient.upsertPlant(plant)
+                        }
+                        for action in MockBotanicalSeed.makeDefaultCareActions(nowMs: nowMs, language: language, unit: unit) {
+                            try await databaseClient.upsertCareAction(action)
+                        }
+                        for job in MockBotanicalSeed.makeDefaultProactiveJobs(nowMs: nowMs, language: language) {
+                            try await databaseClient.upsertProactiveJob(job)
+                        }
+                        await send(.demoCollectionSeeded(errorMessage: nil))
+                    } catch {
+                        Self.logger.error("Demo seed persistence failed: \(error.localizedDescription)")
+                        await send(.demoCollectionSeeded(errorMessage: errorFallback))
                     }
-                    for plant in MockBotanicalSeed.makeDefaultPlants(nowMs: nowMs, language: language, unit: unit) {
-                        try? await databaseClient.upsertPlant(plant)
-                    }
-                    for action in MockBotanicalSeed.makeDefaultCareActions(nowMs: nowMs, language: language, unit: unit) {
-                        try? await databaseClient.upsertCareAction(action)
-                    }
-                    for job in MockBotanicalSeed.makeDefaultProactiveJobs(nowMs: nowMs, language: language) {
-                        try? await databaseClient.upsertProactiveJob(job)
-                    }
-                    await send(.demoCollectionSeeded)
                 }
 
-            case .demoCollectionSeeded:
+            case let .demoCollectionSeeded(errorMessage):
+                if let errorMessage {
+                    state.isLoading = false
+                    state.calmNotice = errorMessage
+                    return .none
+                }
                 return loadFeedEffect(shouldSyncCloud: false)
 
             case let .waterPlantTapped(plant):
-                // Never 1-tap water a paused or recovering plant; open chat instead.
-                guard plant.canQuickWater, let amountMl = plant.careProfile?.waterVolumeMl else {
+                let currentNow = now
+                let nowMs = Int64(currentNow.timeIntervalSince1970 * 1000)
+                guard plant.canQuickWater(nowMs: nowMs), let amountMl = plant.careProfile?.waterVolumeMl else {
                     return .send(.delegate(.openPlantChat(plant)))
                 }
                 guard !state.wateringPlantIds.contains(plant.id) else { return .none }
                 state.wateringPlantIds.insert(plant.id)
-                let currentNow = now
-                let nowMs = Int64(currentNow.timeIntervalSince1970 * 1000)
-                let idempotencyKey = "water-\(plant.id)-\(uuid().uuidString)"
-                let strings = SaviaStrings(state.language)
-                let formatted = state.unit.formatVolume(ml: amountMl, language: state.language)
-                let summary = strings.wateredVolume(formatted)
-                let request = CareActionLogRequest(
-                    plantId: plant.id,
-                    roomId: plant.roomId,
-                    actionType: .water,
-                    amountMl: amountMl,
-                    summary1Line: summary,
-                    source: .chatChip,
-                    performedAt: nowMs,
-                    idempotencyKey: idempotencyKey
-                )
-                return .run { send in
-                    do {
-                        let response = try await apiClient.logCareAction(request)
-                        try? await databaseClient.upsertCareAction(response.careAction)
-                        try? await databaseClient.completePendingWaterChecks(plant.id)
-                        if let updated = response.updatedPlant {
-                            try? await databaseClient.upsertPlant(updated)
-                            await send(.waterPlantCompleted(plantId: plant.id, updatedPlant: updated, queuedOffline: false))
-                            return
-                        }
-                        let localUpdated = Self.optimisticallyWatered(plant, nowMs: nowMs)
-                        try? await databaseClient.upsertPlant(localUpdated)
-                        await send(.waterPlantCompleted(plantId: plant.id, updatedPlant: localUpdated, queuedOffline: false))
-                    } catch {
-                        let localUpdated = Self.optimisticallyWatered(plant, nowMs: nowMs)
-                        let localAction = CareActionRecord(
-                            id: "care-\(uuid().uuidString.lowercased())",
-                            userId: plant.userId,
-                            plantId: plant.id,
-                            roomId: plant.roomId,
-                            actionType: .water,
-                            amountMl: amountMl,
-                            summary1Line: summary,
-                            source: .chatChip,
-                            performedAt: nowMs,
-                            updatedAt: nowMs
-                        )
-                        try? await databaseClient.upsertPlant(localUpdated)
-                        try? await databaseClient.upsertCareAction(localAction)
-                        try? await databaseClient.completePendingWaterChecks(plant.id)
-                        if let encoded = try? JSONEncoder().encode(request),
-                           let json = String(data: encoded, encoding: .utf8) {
-                            let item = OfflineQueueItem(
-                                id: "offline-\(uuid().uuidString.lowercased())",
-                                kind: .careAction,
-                                payloadJson: json,
-                                idempotencyKey: idempotencyKey,
-                                createdAt: nowMs
-                            )
-                            try? await databaseClient.enqueueOfflineItem(item)
-                        }
-                        await send(.waterPlantCompleted(plantId: plant.id, updatedPlant: localUpdated, queuedOffline: true))
-                    }
-                }
+                return waterPlantEffect(plant: plant, amountMl: amountMl, nowMs: nowMs, state: state)
 
-            case let .waterPlantCompleted(plantId, updatedPlant, queuedOffline):
+            case let .waterPlantCompleted(plantId, updatedPlant, queuedOffline, persistenceError):
                 state.wateringPlantIds.remove(plantId)
                 if let updatedPlant,
                    let idx = state.plants.firstIndex(where: { $0.id == plantId }) {
                     state.plants[idx] = updatedPlant
                 }
-                if queuedOffline {
+                if let persistenceError {
+                    state.calmNotice = persistenceError
+                } else if queuedOffline {
                     state.pendingOfflineCount += 1
                     state.calmNotice = SaviaStrings(state.language).offlineBannerCaption
                 }
@@ -258,6 +250,106 @@ public struct RoomsFeedFeature: Sendable {
 
             case .delegate:
                 return .none
+            }
+        }
+    }
+
+    private func waterPlantEffect(
+        plant: PlantRecord,
+        amountMl: Int,
+        nowMs: Int64,
+        state: State
+    ) -> Effect<Action> {
+        let idempotencyKey = "water-\(plant.id)-\(uuid().uuidString)"
+        let strings = SaviaStrings(state.language)
+        let formatted = state.unit.formatVolume(ml: amountMl, language: state.language)
+        let summary = strings.wateredVolume(formatted)
+        let errorFallback = strings.persistenceSaveError
+        let request = CareActionLogRequest(
+            plantId: plant.id,
+            roomId: plant.roomId,
+            actionType: .water,
+            amountMl: amountMl,
+            summary1Line: summary,
+            source: .chatChip,
+            performedAt: nowMs,
+            idempotencyKey: idempotencyKey
+        )
+        return .run { send in
+            do {
+                let response = try await apiClient.logCareAction(request)
+                let nextPlant = response.updatedPlant ?? Self.optimisticallyWatered(plant, nowMs: nowMs)
+                do {
+                    try await databaseClient.upsertCareAction(response.careAction)
+                    try await databaseClient.completePendingWaterChecks(plant.id)
+                    try await databaseClient.upsertPlant(nextPlant)
+                    await send(
+                        .waterPlantCompleted(
+                            plantId: plant.id,
+                            updatedPlant: nextPlant,
+                            queuedOffline: false,
+                            persistenceError: nil
+                        )
+                    )
+                } catch {
+                    Self.logger.error("Failed persisting watering action: \(error.localizedDescription)")
+                    await send(
+                        .waterPlantCompleted(
+                            plantId: plant.id,
+                            updatedPlant: nextPlant,
+                            queuedOffline: false,
+                            persistenceError: errorFallback
+                        )
+                    )
+                }
+            } catch {
+                let localUpdated = Self.optimisticallyWatered(plant, nowMs: nowMs)
+                let localAction = CareActionRecord(
+                    id: "care-\(uuid().uuidString.lowercased())",
+                    userId: plant.userId,
+                    plantId: plant.id,
+                    roomId: plant.roomId,
+                    actionType: .water,
+                    amountMl: amountMl,
+                    summary1Line: summary,
+                    source: .chatChip,
+                    performedAt: nowMs,
+                    updatedAt: nowMs
+                )
+                do {
+                    try await databaseClient.upsertPlant(localUpdated)
+                    try await databaseClient.upsertCareAction(localAction)
+                    try await databaseClient.completePendingWaterChecks(plant.id)
+                    if let encoded = try? JSONEncoder().encode(request),
+                       let json = String(data: encoded, encoding: .utf8) {
+                        let item = OfflineQueueItem(
+                            id: "offline-\(uuid().uuidString.lowercased())",
+                            kind: .careAction,
+                            payloadJson: json,
+                            idempotencyKey: idempotencyKey,
+                            createdAt: nowMs
+                        )
+                        try await databaseClient.enqueueOfflineItem(item)
+                    }
+                    await send(
+                        .waterPlantCompleted(
+                            plantId: plant.id,
+                            updatedPlant: localUpdated,
+                            queuedOffline: true,
+                            persistenceError: nil
+                        )
+                    )
+                } catch {
+                    Self.logger.error("Failed offline watering save: \(error.localizedDescription)")
+                    await send(
+                        .waterPlantCompleted(
+                            plantId: plant.id,
+                            updatedPlant: nil,
+                            queuedOffline: false,
+                            persistenceError: errorFallback
+                        )
+                    )
+                }
             }
         }
     }
@@ -296,12 +388,12 @@ public struct RoomsFeedFeature: Sendable {
     }
 
     private func makeWidgetSnapshot(state: State) -> SaviaWidgetSnapshot {
-        let strings = SaviaStrings(state.language)
+        let nowMs = Int64(state.currentDate.timeIntervalSince1970 * 1000)
         let items = state.duePlants.prefix(4).map { plant in
-            let safeToWater = plant.canQuickWater
+            let safeToWater = plant.canQuickWater(nowMs: nowMs)
             return WidgetDuePlantItem(
                 id: plant.id,
-                nickname: strings.localizedPlantName(plant.nickname),
+                nickname: plant.nickname,
                 roomName: state.roomName(for: plant.roomId),
                 waterVolumeMl: safeToWater ? plant.careProfile?.waterVolumeMl : nil,
                 healthStatus: plant.healthStatus,
@@ -309,7 +401,7 @@ public struct RoomsFeedFeature: Sendable {
             )
         }
         return SaviaWidgetSnapshot(
-            updatedAtMs: Int64(state.currentDate.timeIntervalSince1970 * 1000),
+            updatedAtMs: nowMs,
             language: state.language,
             unit: state.unit,
             totalPlantCount: state.plants.count,
@@ -317,14 +409,17 @@ public struct RoomsFeedFeature: Sendable {
         )
     }
 
-    /// Returns `true` only when 1-tap watering is botanically safe (delegates to canonical `PlantRecord.canQuickWater`).
-    public static func isSafeToQuickWater(_ plant: PlantRecord) -> Bool {
-        plant.canQuickWater
+    /// Returns `true` only when 1-tap watering is botanically safe.
+    public static func isSafeToQuickWater(_ plant: PlantRecord, nowMs: Int64? = nil) -> Bool {
+        if let nowMs {
+            return plant.canQuickWater(nowMs: nowMs)
+        }
+        return plant.canQuickWater
     }
 
     private static func optimisticallyWatered(_ plant: PlantRecord, nowMs: Int64) -> PlantRecord {
         var copy = plant
-        let days = Int64(plant.careProfile?.baseCheckIntervalDays ?? 8)
+        let days = Int64(plant.careProfile?.baseCheckIntervalDays ?? 9)
         copy.lastWateredAt = nowMs
         copy.nextCheckAt = nowMs + days * 86_400_000
         copy.healthStatus = .healthy

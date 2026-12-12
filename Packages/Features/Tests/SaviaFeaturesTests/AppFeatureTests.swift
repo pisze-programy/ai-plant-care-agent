@@ -87,6 +87,14 @@ struct AppFeatureTests {
                 $0.agentChat.isShowingBackButton = true
             }
         }
+
+        // Push navigation to Plant Detail & Room Detail hides floating bar
+        if let monstera = store.state.roomsFeed.plants.first(where: { $0.id == MockBotanicalSeed.monsteraId }) {
+            await store.send(.roomsFeed(.delegate(.openPlantDetail(monstera))))
+            #expect(store.state.selectedTab == .plants)
+            #expect(store.state.plantsPath.count == 1)
+            #expect(store.state.isShowingPushedDetail)
+        }
     }
 
     @Test("Runtime language and unit switches propagate immediately across AppFeature")

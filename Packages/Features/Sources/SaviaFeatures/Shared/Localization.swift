@@ -31,7 +31,7 @@ public enum PolishPluralCategory: Equatable, Hashable, Sendable {
     }
 }
 
-/// Instant runtime EN/PL consumer copy engine synchronized with `Localizable.xcstrings`.
+/// Instant runtime EN/PL consumer copy engine backed directly by `Localizable.xcstrings` in `Bundle.module`.
 /// Driven by `@Shared(.appStorage("app_language"))` so switching languages updates every screen immediately.
 /// Strictly zero developer or backend jargon across all strings.
 public struct SaviaStrings: Equatable, Sendable {
@@ -41,38 +41,37 @@ public struct SaviaStrings: Equatable, Sendable {
         self.language = language
     }
 
+    private var localizedBundle: Bundle {
+        if let path = Bundle.module.path(forResource: language.rawValue, ofType: "lproj"),
+           let subBundle = Bundle(path: path) {
+            return subBundle
+        }
+        return .module
+    }
+
+    /// Resolves a localization key or interpolated plural key directly from compiled `Localizable.xcstrings`.
+    public func localized(_ key: String.LocalizationValue) -> String {
+        String(
+            localized: key,
+            table: "Localizable",
+            bundle: localizedBundle,
+            locale: language.locale
+        )
+    }
+
+    /// Dynamic sentence fallback for runtime grammatical compositions not static in `.xcstrings`.
     public func text(en: String, pl: String) -> String {
         language == .pl ? pl : en
     }
 
-    // MARK: - Polish & English CLDR Plural Formatters
+    // MARK: - Polish & English CLDR Plural Formatters (String Catalog Backed)
 
     public func plantCount(_ count: Int) -> String {
-        switch language {
-        case .en:
-            return count == 1 ? "1 plant" : "\(count) plants"
-        case .pl:
-            switch PolishPluralCategory.category(forInteger: count) {
-            case .one: return "1 roślina"
-            case .few: return "\(count) rośliny"
-            case .many: return "\(count) roślin"
-            case .other: return "\(count) rośliny"
-            }
-        }
+        localized("plant_count \(count)")
     }
 
     public func dayCount(_ count: Int) -> String {
-        switch language {
-        case .en:
-            return count == 1 ? "1 day" : "\(count) days"
-        case .pl:
-            switch PolishPluralCategory.category(forInteger: count) {
-            case .one: return "1 dzień"
-            case .few: return "\(count) dni"
-            case .many: return "\(count) dni"
-            case .other: return "\(count) dnia"
-            }
-        }
+        localized("day_count \(count)")
     }
 
     public func fractionalDayCount(_ value: Double) -> String {
@@ -83,85 +82,80 @@ public struct SaviaStrings: Equatable, Sendable {
         case .pl:
             switch PolishPluralCategory.category(forDecimal: value) {
             case .one: return "1 dzień"
-            case .few: return "\(formatted) dni"
-            case .many: return "\(formatted) dni"
+            case .few, .many: return "\(formatted) dni"
             case .other: return "\(formatted) dnia"
             }
         }
     }
 
     public func reminderCount(_ count: Int) -> String {
-        switch language {
-        case .en:
-            return count == 1 ? "1 reminder" : "\(count) reminders"
-        case .pl:
-            switch PolishPluralCategory.category(forInteger: count) {
-            case .one: return "1 przypomnienie"
-            case .few: return "\(count) przypomnienia"
-            case .many: return "\(count) przypomnień"
-            case .other: return "\(count) przypomnienia"
-            }
-        }
+        localized("reminder_count \(count)")
+    }
+
+    public func todayWaterHeadline(_ count: Int) -> String {
+        localized("today_water_headline \(count)")
     }
 
     public func todayDueHeadline(_ count: Int) -> String {
-        switch language {
-        case .en:
-            if count == 1 {
-                return "1 plant could use a look today"
-            }
-            return "\(count) plants could use a look today"
-        case .pl:
-            switch PolishPluralCategory.category(forInteger: count) {
-            case .one: return "1 roślina czeka dziś na spojrzenie"
-            case .few: return "\(count) rośliny czekają dziś na spojrzenie"
-            case .many, .other: return "\(count) roślin czeka dziś na spojrzenie"
-            }
+        localized("today_due_headline \(count)")
+    }
+
+    public func allPlantsHappyLine(_ count: Int) -> String {
+        localized("all_plants_happy \(max(1, count))")
+    }
+
+    public func daysSinceWateringLine(_ days: Int?) -> String {
+        guard let days else {
+            return localized("ready_soil_check_label")
         }
+        if days <= 0 {
+            return localized("watered_today_label")
+        }
+        return localized("days_since_watering \(days)")
     }
 
     public func wateredDaysAgo(_ days: Int) -> String {
         if days <= 0 {
-            return text(en: "Watered today", pl: "Podlano dziś")
+            return localized("watered_today_label")
         }
-        switch language {
-        case .en:
-            return days == 1 ? "Watered 1 day ago" : "Watered \(days) days ago"
-        case .pl:
-            return "Podlano \(dayCount(days)) temu"
+        return localized("watered_days_ago \(days)")
+    }
+
+    public func shownAboveSummary(names: [String]) -> String {
+        switch names.count {
+        case 0:
+            return localized("all_in_today_above_label")
+        case 1:
+            return localized("shown_above_one \(names[0])")
+        case 2:
+            return localized("shown_above_two \(names[0]) \(names[1])")
+        default:
+            return localized("shown_above_many \(names[0]) \(names[1])")
         }
     }
 
     public func timeAwareGreeting(at date: Date) -> String {
         let hour = Calendar.current.component(.hour, from: date)
-        switch language {
-        case .en:
-            if (5 ..< 12).contains(hour) { return "Good morning!" }
-            if (12 ..< 18).contains(hour) { return "Good afternoon!" }
-            return "Good evening!"
-        case .pl:
-            if (5 ..< 18).contains(hour) { return "Dzień dobry!" }
-            return "Cześć!"
+        if (5 ..< 12).contains(hour) {
+            return localized("greeting_morning")
         }
+        if (12 ..< 18).contains(hour) {
+            return localized("greeting_afternoon")
+        }
+        return localized("greeting_evening")
     }
 
     public func savedBatchProgress(_ count: Int) -> String {
-        switch language {
-        case .en:
-            let noun = count == 1 ? "1 plant" : "\(count) plants"
-            return "Saved \(noun) · Ready for the next"
-        case .pl:
-            return "Zapisano: \(plantCount(count)) · Gotowe na kolejną"
-        }
+        localized("saved_batch_progress \(count)")
     }
 
     public func saveToRoom(_ roomName: String) -> String {
-        let localized = localizedRoomName(roomName)
+        let localizedRoom = localizedRoomName(roomName)
         switch language {
         case .en:
-            return "Save to \(localized)"
+            return localized("save_to_room \(localizedRoom)")
         case .pl:
-            return "Zapisz \(polishInRoomPhrase(localized))"
+            return "Zapisz \(polishInRoomPhrase(localizedRoom))"
         }
     }
 
@@ -177,41 +171,118 @@ public struct SaviaStrings: Equatable, Sendable {
         }
     }
 
-    public func localizedPlantName(_ rawName: String) -> String {
-        let lower = rawName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        switch language {
-        case .en:
-            if lower == "fikus lirolistny" { return "Fiddle Leaf Fig" }
-            if lower == "epipremnum złociste" { return "Golden Pothos" }
-            if lower == "eszeweria perłowa" { return "Pearl Echeveria" }
-            if lower == "kalatea" { return "Calathea" }
-            return rawName
-        case .pl:
-            if lower == "fiddle leaf fig" { return "Fikus lirolistny" }
-            if lower == "golden pothos" { return "Epipremnum złociste" }
-            if lower == "pearl echeveria" { return "Eszeweria perłowa" }
-            if lower == "calathea" { return "Kalatea" }
-            return rawName
-        }
-    }
-
     public func polishPlantGenitive(_ rawName: String) -> String {
-        let localized = localizedPlantName(rawName)
-        let lower = localized.lowercased()
+        let lower = rawName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if lower == "monstera" { return "Monstery" }
         if lower == "fikus lirolistny" || lower == "fikus" { return "Fikusa lirolistnego" }
         if lower == "epipremnum złociste" { return "Epipremnum złocistego" }
         if lower == "eszeweria perłowa" { return "Eszewerii perłowej" }
         if lower == "kalatea" { return "Kalatei" }
-        return localized
+        return rawName
     }
 
     public func waterAboutVolume(_ formattedVolume: String) -> String {
-        text(en: "Water ~\(formattedVolume)", pl: "Podlej ~\(formattedVolume)")
+        localized("water_about_volume \(formattedVolume)")
     }
 
     public func wateredVolume(_ formattedVolume: String) -> String {
-        text(en: "Watered \(formattedVolume)", pl: "Podlano \(formattedVolume)")
+        localized("watered_volume \(formattedVolume)")
+    }
+
+    public func wateredAboutVolume(_ formattedVolume: String) -> String {
+        localized("watered_about_volume \(formattedVolume)")
+    }
+
+    public func askAboutPlant(_ plantName: String) -> String {
+        localized("ask_about_plant \(plantName)")
+    }
+
+    public func plantDetailSoilCheckPrompt(_ plantName: String) -> String {
+        let genitive = polishPlantGenitive(plantName)
+        return text(
+            en: "Let us check the soil moisture on my \(plantName).",
+            pl: "Sprawdźmy wilgotność ziemi u \(genitive)."
+        )
+    }
+
+    public func restingStatusSentence(depthText: String) -> String {
+        localized("resting_status_sentence \(depthText)")
+    }
+
+    public func readyToWaterStatusSentence(volumeText: String) -> String {
+        localized("ready_to_water_status_sentence \(volumeText)")
+    }
+
+    public func healthyStatusSentence(nextCheckDays: Int) -> String {
+        localized("healthy_status_sentence \(dayCount(nextCheckDays))")
+    }
+
+    public func rhythmRangeLabel(min: Int, max: Int) -> String {
+        if min == max {
+            return dayCount(min)
+        }
+        return text(en: "\(min)–\(max) days", pl: "\(min)–\(max) dni")
+    }
+
+    public func rhythmBarDayLabel(_ days: Int) -> String {
+        text(en: "\(days)d", pl: "\(days) d")
+    }
+
+    public func rhythmLearnedFootnote(count: Int) -> String {
+        localized("rhythm_learned_footnote \(count)")
+    }
+
+    public func chatContextMemoryLine(waterings: Int, photos: Int) -> String {
+        switch language {
+        case .en:
+            let wWord = waterings == 1 ? "1 watering" : "\(waterings) waterings"
+            let pWord = photos == 1 ? "1 photo" : "\(photos) photos"
+            return "Savia remembers \(wWord) and \(pWord) of this plant."
+        case .pl:
+            let wWord = waterings == 1 ? "1 podlewanie" : "\(waterings) podlewań"
+            let pWord = photos == 1 ? "1 zdjęcie" : "\(photos) zdjęcia"
+            return "Savia pamięta \(wWord) i \(pWord) tej rośliny."
+        }
+    }
+
+    public func potAndSoilMemory(
+        potMaterial: PotMaterial,
+        potDiameterCm: Int?,
+        soilMix: String,
+        unit: MeasurementUnit
+    ) -> String {
+        let materialLabel: String = {
+            switch (potMaterial, language) {
+            case (.terracotta, .en): return "terracotta pot"
+            case (.terracotta, .pl): return "doniczka z terakoty"
+            case (.ceramicGlazed, .en): return "ceramic pot"
+            case (.ceramicGlazed, .pl): return "doniczka ceramiczna"
+            case (.plastic, .en): return "nursery pot"
+            case (.plastic, .pl): return "doniczka produkcyjna"
+            case (.selfWatering, .en): return "self-watering pot"
+            case (.selfWatering, .pl): return "doniczka samonawadniająca"
+            case (.cachepot, .en): return "ceramic cover pot"
+            case (.cachepot, .pl): return "doniczka w osłonce"
+            case (.other, .en): return "indoor pot"
+            case (.other, .pl): return "doniczka"
+            }
+        }()
+        let trimmedSoil = soilMix.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let diameter = potDiameterCm {
+            let sizeText = unit.formatDepth(cm: Double(diameter), language: language)
+            if !trimmedSoil.isEmpty {
+                return "\(sizeText) \(materialLabel) · \(trimmedSoil)"
+            }
+            return "\(sizeText) \(materialLabel)"
+        }
+        if !trimmedSoil.isEmpty {
+            return "\(materialLabel.capitalized) · \(trimmedSoil)"
+        }
+        return materialLabel.capitalized
+    }
+
+    public func lightMemoryLine(_ lightCaption: String) -> String {
+        localized("light_memory_line \(lightCaption)")
     }
 
     public func carePlanSummary(intervalDays: Int, volumeMl: Int?, unit: MeasurementUnit) -> String {
@@ -219,13 +290,13 @@ public struct SaviaStrings: Equatable, Sendable {
         if let volumeMl {
             let formatted = unit.formatVolume(ml: volumeMl, language: language)
             return text(
-                en: "Check soil every \(interval) · About \(formatted) when top feels dry.",
-                pl: "Sprawdź ziemię co \(interval) · Około \(formatted), gdy wierzch przeschnie."
+                en: "Check soil every \(interval) · about \(formatted)",
+                pl: "Sprawdź ziemię co \(interval) · ok. \(formatted)"
             )
         }
         return text(
-            en: "Pause watering while recovering · Recheck soil in \(interval).",
-            pl: "Wstrzymaj podlewanie na czas regeneracji · Sprawdź ziemię za \(interval)."
+            en: "Pause watering while recovering · recheck in \(interval)",
+            pl: "Wstrzymaj podlewanie na czas regeneracji · sprawdź za \(interval)"
         )
     }
 
@@ -243,13 +314,6 @@ public struct SaviaStrings: Equatable, Sendable {
             if lower == "kitchen" { return "Kuchnia" }
             return rawName
         }
-    }
-
-    public func formatDateKicker(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = language.locale
-        formatter.dateFormat = language == .pl ? "EEEE, d MMMM" : "EEEE, MMMM d"
-        return formatter.string(from: date).uppercased(with: language.locale)
     }
 
     public func formatShortDate(_ date: Date) -> String {

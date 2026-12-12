@@ -9,7 +9,7 @@ extension SettingsView {
     func reminderTimeSheet(strings: SaviaStrings) -> some View {
         VStack(spacing: SaviaSpacing.lg) {
             Text(strings.remindersSheetTitle)
-                .font(SaviaTypography.displaySheetTitle)
+                .font(SaviaTypography.editorialHeadline)
                 .foregroundStyle(SaviaColors.inkPrimary)
             DatePicker(
                 strings.remindersSheetTitle,
@@ -31,16 +31,18 @@ extension SettingsView {
     func quietHoursSheet(strings: SaviaStrings) -> some View {
         VStack(alignment: .leading, spacing: SaviaSpacing.lg) {
             Text(strings.quietHoursSheetTitle)
-                .font(SaviaTypography.displaySheetTitle)
+                .font(SaviaTypography.editorialHeadline)
                 .foregroundStyle(SaviaColors.inkPrimary)
-            SaviaWhiteCard(cornerRadius: SaviaRadius.lg, padding: SaviaSpacing.md) {
+            SaviaWhiteCard(cornerRadius: SaviaRadius.card, padding: SaviaSpacing.md) {
                 VStack(spacing: SaviaSpacing.md) {
                     DatePicker(
                         strings.quietHoursStartLabel,
                         selection: $quietStartDraftDate,
                         displayedComponents: .hourAndMinute
                     )
-                    Divider().overlay(SaviaColors.borderDivider)
+                    Rectangle()
+                        .fill(SaviaColors.borderDivider)
+                        .frame(height: 0.5)
                     DatePicker(
                         strings.quietHoursEndLabel,
                         selection: $quietEndDraftDate,
@@ -62,48 +64,54 @@ extension SettingsView {
     }
 
     func unitsSheet(strings: SaviaStrings) -> some View {
-        VStack(alignment: .leading, spacing: SaviaSpacing.lg) {
-            Text(strings.unitsSheetTitle)
-                .font(SaviaTypography.displaySheetTitle)
-                .foregroundStyle(SaviaColors.inkPrimary)
-            SaviaWhiteCard(cornerRadius: SaviaRadius.lg, padding: SaviaSpacing.sm) {
-                VStack(spacing: 0) {
-                    ForEach(MeasurementUnit.allCases) { unitOption in
-                        Button {
-                            store.send(.selectMeasurementUnit(unitOption))
-                        } label: {
-                            HStack {
-                                Text(unitOption.displayName(in: store.language))
-                                    .font(SaviaTypography.uiButton)
-                                    .foregroundStyle(SaviaColors.inkPrimary)
-                                Spacer()
-                                if unitOption == store.unit {
-                                    Image(systemName: "checkmark.circle.fill")
-                                        .foregroundStyle(SaviaColors.sagePrimary)
-                                }
+        NavigationStack {
+            List {
+                ForEach(MeasurementUnit.allCases) { unitOption in
+                    Button {
+                        store.send(.selectMeasurementUnit(unitOption))
+                    } label: {
+                        HStack {
+                            Text(unitOption.displayName(in: store.language))
+                                .font(SaviaTypography.chatBody)
+                                .foregroundStyle(SaviaColors.inkPrimary)
+                            Spacer()
+                            if unitOption == store.unit {
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 17, weight: .semibold))
+                                    .foregroundStyle(SaviaColors.sageText)
                             }
-                            .padding(SaviaSpacing.md)
-                            .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
-                        if unitOption != MeasurementUnit.allCases.last {
-                            Divider().overlay(SaviaColors.borderDivider)
-                        }
+                    }
+                    .buttonStyle(.plain)
+                    .listRowBackground(SaviaColors.surfaceCard)
+                }
+            }
+            #if os(iOS)
+            .listStyle(.insetGrouped)
+            #endif
+            .scrollContentBackground(.hidden)
+            .background(SaviaColors.canvasCeramic.ignoresSafeArea())
+            .navigationTitle(strings.unitsSheetTitle)
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(role: .close) {
+                        store.send(.dismissSheets)
                     }
                 }
             }
         }
-        .padding(SaviaSpacing.xl)
-        .background(SaviaColors.canvasCeramic.ignoresSafeArea())
     }
 
     func exportJournalSheet(strings: SaviaStrings) -> some View {
         VStack(alignment: .leading, spacing: SaviaSpacing.md) {
             Text(strings.exportSheetTitle)
-                .font(SaviaTypography.displaySheetTitle)
+                .font(SaviaTypography.editorialHeadline)
                 .foregroundStyle(SaviaColors.inkPrimary)
             Text(strings.exportSheetSubtitle)
-                .font(SaviaTypography.uiBody)
+                .font(SaviaTypography.chatBody)
                 .foregroundStyle(SaviaColors.inkSecondary)
 
             SaviaPrimaryButton(strings.exportCSVButton, systemImage: "tablecells", tone: .sage) {
@@ -116,8 +124,8 @@ extension SettingsView {
             if let exportedURL = store.exportedFileURL {
                 ShareLink(item: exportedURL) {
                     Text(strings.exportReadyNotice)
-                        .font(SaviaTypography.uiCaption)
-                        .foregroundStyle(SaviaColors.waterPrimary)
+                        .font(SaviaTypography.secondary)
+                        .foregroundStyle(SaviaColors.sageText)
                 }
                 .padding(.top, 4)
             }
@@ -129,32 +137,27 @@ extension SettingsView {
     func deleteAccountSheet(strings: SaviaStrings) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SaviaSpacing.md) {
-                Text(strings.deleteConfirmTitle)
-                    .font(SaviaTypography.displaySheetTitle)
-                    .foregroundStyle(SaviaColors.terracottaPrimary)
-                Text(strings.deleteConfirmBody)
-                    .font(SaviaTypography.uiBody)
+                Text(store.isSignedIn ? strings.deleteConfirmTitle : strings.deleteAllDataConfirmTitle)
+                    .font(SaviaTypography.editorialHeadline)
+                    .foregroundStyle(SaviaColors.terracottaText)
+                Text(store.isSignedIn ? strings.deleteConfirmBody : strings.deleteAllDataConfirmBody)
+                    .font(SaviaTypography.chatBody)
                     .foregroundStyle(SaviaColors.inkSecondary)
 
                 if let sheetError = store.deleteSheetErrorMessage {
                     HStack(spacing: SaviaSpacing.sm) {
                         Image(systemName: "exclamationmark.circle")
-                            .foregroundStyle(SaviaColors.terracottaPrimary)
+                            .foregroundStyle(SaviaColors.terracottaText)
                         Text(sheetError)
-                            .font(SaviaTypography.uiCaption)
+                            .font(SaviaTypography.secondary)
                             .foregroundStyle(SaviaColors.inkPrimary)
                     }
-                    .padding(SaviaSpacing.md)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(
-                        SaviaColors.terracottaTint,
-                        in: RoundedRectangle(cornerRadius: SaviaRadius.md, style: .continuous)
-                    )
+                    .padding(.vertical, SaviaSpacing.xs)
                 }
 
                 if store.isSignedIn && store.isLiveAPIMode {
                     Text(strings.settingsDeleteFreshConfirmHint)
-                        .font(SaviaTypography.uiCaption)
+                        .font(SaviaTypography.secondary)
                         .foregroundStyle(SaviaColors.inkSecondary)
 
                     SignInWithAppleButton(.continue) { request in
@@ -173,8 +176,7 @@ extension SettingsView {
                         }
                     }
                     .signInWithAppleButtonStyle(.black)
-                    .frame(height: 46)
-                    .clipShape(Capsule())
+                    .frame(height: 50)
                     .disabled(store.isDeletingAccount)
                 } else {
                     SaviaPrimaryButton(strings.deleteConfirmAction, systemImage: "trash", tone: .destructive) {
@@ -195,17 +197,17 @@ extension SettingsView {
     func upgradeSheet(strings: SaviaStrings) -> some View {
         VStack(alignment: .leading, spacing: SaviaSpacing.md) {
             Text(strings.settingsUpgradeTitle)
-                .font(SaviaTypography.displaySheetTitle)
+                .font(SaviaTypography.editorialHeadline)
                 .foregroundStyle(SaviaColors.inkPrimary)
             ForEach(store.offers) { offer in
-                SaviaWhiteCard(cornerRadius: SaviaRadius.md, padding: SaviaSpacing.md) {
+                SaviaWhiteCard(cornerRadius: SaviaRadius.card, padding: SaviaSpacing.md) {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(offer.displayName)
-                                .font(SaviaTypography.uiButton)
+                                .font(SaviaTypography.rowTitle)
                                 .foregroundStyle(SaviaColors.inkPrimary)
                             Text(offer.periodDescription)
-                                .font(SaviaTypography.uiCaption)
+                                .font(SaviaTypography.secondary)
                                 .foregroundStyle(SaviaColors.inkSecondary)
                         }
                         Spacer()
@@ -226,10 +228,10 @@ extension SettingsView {
     func legalDocumentSheet(doc: SettingsFeature.LegalDocument, strings: SaviaStrings) -> some View {
         VStack(alignment: .leading, spacing: SaviaSpacing.md) {
             Text(doc == .privacy ? strings.settingsPrivacy : strings.settingsTerms)
-                .font(SaviaTypography.displaySheetTitle)
+                .font(SaviaTypography.editorialHeadline)
                 .foregroundStyle(SaviaColors.inkPrimary)
             Text(doc == .privacy ? strings.privacySheetBody : strings.termsSheetBody)
-                .font(SaviaTypography.uiBody)
+                .font(SaviaTypography.chatBody)
                 .foregroundStyle(SaviaColors.inkSecondary)
             Spacer(minLength: 0)
             SaviaSecondaryButton(strings.doneButton) {

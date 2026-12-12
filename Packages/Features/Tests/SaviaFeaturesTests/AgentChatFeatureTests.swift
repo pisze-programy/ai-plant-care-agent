@@ -230,11 +230,40 @@ struct AgentChatFeatureTests {
         }
         #expect(correctionText.contains("300 ml"))
 
-        // Mixed-outcome room turn ("watered Monstera, but Pothos was still damp")
+        // Same-day guard prevents duplicate Monstera watering when already watered today,
+        // while still logging damp soil for Golden Pothos.
         await store.send(.sendQuickPrompt("I watered Monstera in Living Room, but Golden Pothos was still damp"))
         await store.receive(\.chatTurnResponse)
-        guard case let .assistantMessage(mixedText, _, _, mixedChanges) = store.state.items.last?.kind else {
+        guard case let .assistantMessage(sameDayMixedText, _, _, sameDayMixedChanges) = store.state.items.last?.kind else {
             Issue.record("Expected mixed room reply")
+            return
+        }
+        #expect(sameDayMixedChanges.count == 1)
+        #expect(sameDayMixedText.localizedCaseInsensitiveContains("damp"))
+
+        // Fresh day mixed-outcome room turn ("watered Monstera, but Pothos was still damp") logs both!
+        let freshAPI = MockAPIClient(nowMs: nowMs).asAPIClient()
+        let freshStore = TestStore(
+            initialState: AgentChatFeature.State(
+                conversationScope: .wholeRoom(livingRoom),
+                availableRooms: rooms,
+                availablePlants: plants
+            )
+        ) {
+            AgentChatFeature()
+        } withDependencies: {
+            $0.apiClient = freshAPI
+            $0.undoReceiptClient = .live(apiClient: freshAPI)
+            $0.databaseClient = db
+            $0.mediaClient = .previewValue
+            $0.date.now = fixedNow
+            $0.uuid = .incrementing
+        }
+        freshStore.exhaustivity = .off(showSkippedAssertions: false)
+        await freshStore.send(.sendQuickPrompt("I watered Monstera in Living Room, but Golden Pothos was still damp"))
+        await freshStore.receive(\.chatTurnResponse)
+        guard case let .assistantMessage(mixedText, _, _, mixedChanges) = freshStore.state.items.last?.kind else {
+            Issue.record("Expected fresh mixed room reply")
             return
         }
         #expect(mixedChanges.count == 2)
@@ -246,7 +275,11 @@ struct AgentChatFeatureTests {
         let fixedNow = Date(timeIntervalSince1970: 1_765_441_800)
         let nowMs = Int64(fixedNow.timeIntervalSince1970 * 1000)
         let db = try DatabaseClient.inMemory()
+        try await db.upsertUser(MockBotanicalSeed.makeDefaultUser(nowMs: nowMs))
+        let rooms = MockBotanicalSeed.makeDefaultRooms(nowMs: nowMs)
+        for room in rooms { try await db.upsertRoom(room) }
         let plants = MockBotanicalSeed.makeDefaultPlants(nowMs: nowMs)
+        for plant in plants { try await db.upsertPlant(plant) }
         let monstera = try #require(plants.first)
 
         var api = MockAPIClient(nowMs: nowMs).asAPIClient()
@@ -297,7 +330,11 @@ struct AgentChatFeatureTests {
         let fixedNow = Date(timeIntervalSince1970: 1_765_441_800)
         let nowMs = Int64(fixedNow.timeIntervalSince1970 * 1000)
         let db = try DatabaseClient.inMemory()
+        try await db.upsertUser(MockBotanicalSeed.makeDefaultUser(nowMs: nowMs))
+        let rooms = MockBotanicalSeed.makeDefaultRooms(nowMs: nowMs)
+        for room in rooms { try await db.upsertRoom(room) }
         let plants = MockBotanicalSeed.makeDefaultPlants(nowMs: nowMs)
+        for plant in plants { try await db.upsertPlant(plant) }
         let monstera = try #require(plants.first)
 
         let sentMessages = LockIsolated<[String]>([])

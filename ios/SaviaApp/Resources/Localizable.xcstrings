@@ -17,6 +17,90 @@
         }
       }
     },
+    "all_in_today_above_label": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All in Today above"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wszystkie powyżej w sekcji Dziś"
+          }
+        }
+      }
+    },
+    "all_plants_happy %lld": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Your plant is happy"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "All %lld plants are happy"
+                }
+              }
+            }
+          }
+        },
+        "pl": {
+          "variations": {
+            "plural": {
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Wszystkie %lld rośliny mają się świetnie"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Wszystkich %lld roślin ma się świetnie"
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Twoja roślina ma się świetnie"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Wszystkich %lld roślin ma się świetnie"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "ask_about_plant %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ask about %@"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zapytaj o: %@"
+          }
+        }
+      }
+    },
     "camera_add_accessibility": {
       "localizations": {
         "en": {
@@ -38,13 +122,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "+ New"
+            "value": "+ New room"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "+ Nowy"
+            "value": "+ Nowy pokój"
           }
         }
       }
@@ -118,13 +202,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Frame the whole pot and leaves in soft daylight."
+            "value": "Show the whole plant and its pot"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ujmij całą doniczkę i liście w miękkim dziennym świetle."
+            "value": "Pokaż całą roślinę wraz z doniczką"
           }
         }
       }
@@ -189,6 +273,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Lub wpisz nazwę rośliny (np. Kalatea)"
+          }
+        }
+      }
+    },
+    "camera_good_match": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Good match"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dobre dopasowanie"
           }
         }
       }
@@ -337,6 +437,22 @@
         }
       }
     },
+    "camera_very_likely": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Very likely"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bardzo prawdopodobne"
+          }
+        }
+      }
+    },
     "camera_where_does_it_live": {
       "localizations": {
         "en": {
@@ -454,13 +570,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Message Savia..."
+            "value": "Message Savia"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Napisz do Savii..."
+            "value": "Napisz do Savii"
           }
         }
       }
@@ -502,13 +618,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": ""
+            "value": "Try \"I watered everything in Living Room\" or share a leaf photo."
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": ""
+            "value": "Napisz np. \"Podlano wszystkie rośliny w Salonie\" albo wyślij zdjęcie liścia."
           }
         }
       }
@@ -541,6 +657,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "Zostaw roślinę"
+          }
+        }
+      }
+    },
+    "chat_menu_plants_header": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plants"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rośliny"
+          }
+        }
+      }
+    },
+    "chat_menu_rooms_header": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rooms"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pokoje"
           }
         }
       }
@@ -657,6 +805,22 @@
         }
       }
     },
+    "chat_rhs_footnote": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checked against RHS care guidance"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sprawdzono z wytycznymi RHS"
+          }
+        }
+      }
+    },
     "chat_room_scope_prefix": {
       "localizations": {
         "en": {
@@ -737,22 +901,6 @@
         }
       }
     },
-    "chat_step_mark_done": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mark done"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Oznacz"
-          }
-        }
-      }
-    },
     "chat_step_remind_me": {
       "localizations": {
         "en": {
@@ -817,6 +965,22 @@
         }
       }
     },
+    "chat_whole_home_scope": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Whole home"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cały dom"
+          }
+        }
+      }
+    },
     "check_cta": {
       "localizations": {
         "en": {
@@ -857,7 +1021,7 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld day"
+                  "value": "1 day"
                 }
               },
               "other": {
@@ -887,7 +1051,7 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld dzień"
+                  "value": "1 dzień"
                 }
               },
               "other": {
@@ -897,6 +1061,90 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "days_since_watering %lld": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "1 day since watering"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld days since watering"
+                }
+              }
+            }
+          }
+        },
+        "pl": {
+          "variations": {
+            "plural": {
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld dni od podlania"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld dni od podlania"
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "1 dzień od podlania"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld dnia od podlania"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "delete_all_data_confirm_body": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This permanently erases all rooms, plants, photos, and care notes from this iPhone."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spowoduje to trwałe usunięcie wszystkich pokoi, roślin, zdjęć i notatek z tego iPhone'a."
+          }
+        }
+      }
+    },
+    "delete_all_data_confirm_title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete All Data?"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usunąć wszystkie dane?"
           }
         }
       }
@@ -1098,13 +1346,93 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Export Plant Journal"
+            "value": "Export Care Journal"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Eksportuj dziennik roślin"
+            "value": "Eksportuj dziennik pielęgnacji"
+          }
+        }
+      }
+    },
+    "fact_paused_value": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paused"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pauza"
+          }
+        }
+      }
+    },
+    "fact_per_watering": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "per watering"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "na podlewanie"
+          }
+        }
+      }
+    },
+    "fact_since_watering": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "since watering"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "od podlania"
+          }
+        }
+      }
+    },
+    "fact_today_value": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Today"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dziś"
+          }
+        }
+      }
+    },
+    "fact_usual_rhythm": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "usual rhythm"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "zwykły rytm"
           }
         }
       }
@@ -1157,6 +1485,22 @@
         }
       }
     },
+    "healthy_status_sentence %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Happy and on rhythm — next check in %@."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "W świetnej formie — kolejne sprawdzenie za %@."
+          }
+        }
+      }
+    },
     "home_title": {
       "localizations": {
         "en": {
@@ -1178,13 +1522,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ask Savia to update anything"
+            "value": "Tell Savia what you did"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Poproś Savię o zmianę"
+            "value": "Powiedz Savii, co zrobiono"
           }
         }
       }
@@ -1274,7 +1618,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Upcoming"
+            "value": "Coming up"
           }
         },
         "pl": {
@@ -1301,6 +1645,22 @@
         }
       }
     },
+    "keeping_an_eye_on_title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keeping an eye on"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pod obserwacją"
+          }
+        }
+      }
+    },
     "language_empty_search_title": {
       "localizations": {
         "en": {
@@ -1313,22 +1673,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Brak pasujących języków"
-          }
-        }
-      }
-    },
-    "language_growth_note": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "New languages appear automatically here as Savia grows."
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nowe języki będą pojawiać się tutaj automatycznie wraz z rozwojem Savii."
           }
         }
       }
@@ -1354,13 +1698,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Search languages..."
+            "value": "Search languages"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Szukaj języka..."
+            "value": "Szukaj języka"
           }
         }
       }
@@ -1370,13 +1714,45 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "App Language"
+            "value": "Language"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Język aplikacji"
+            "value": "Język"
+          }
+        }
+      }
+    },
+    "light_memory_line %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Light: %@."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Światło: %@."
+          }
+        }
+      }
+    },
+    "needs_a_look_line": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Needs a look"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wymaga uwagi"
           }
         }
       }
@@ -1429,6 +1805,54 @@
         }
       }
     },
+    "persistence_save_error": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not save your change on this iPhone. Please try again."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nie udało się zapisać zmiany na tym iPhonie. Spróbuj ponownie."
+          }
+        }
+      }
+    },
+    "plant_care_journal_title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Care Journal"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dziennik pielęgnacji"
+          }
+        }
+      }
+    },
+    "plant_check_soil_with_savia_cta": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check the soil with Savia"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sprawdź ziemię z Savią"
+          }
+        }
+      }
+    },
     "plant_count %lld": {
       "localizations": {
         "en": {
@@ -1437,7 +1861,7 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld plant"
+                  "value": "1 plant"
                 }
               },
               "other": {
@@ -1467,7 +1891,7 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld roślina"
+                  "value": "1 roślina"
                 }
               },
               "other": {
@@ -1477,6 +1901,134 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "plant_memory_fallback": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Savia learns how quickly this pot dries as you check in."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Savia poznaje tempo przesychania tej doniczki przy każdym wpisie."
+          }
+        }
+      }
+    },
+    "plant_menu_ask_savia": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ask Savia"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zapytaj Savię"
+          }
+        }
+      }
+    },
+    "plant_menu_remove_plant": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove plant…"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usuń roślinę…"
+          }
+        }
+      }
+    },
+    "plant_remove_confirm_action": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove plant"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usuń roślinę"
+          }
+        }
+      }
+    },
+    "plant_remove_confirm_body": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This removes the plant and its reminders from your home."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spowoduje to usunięcie rośliny oraz jej przypomnień z Twojego domu."
+          }
+        }
+      }
+    },
+    "plant_remove_confirm_title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove this plant?"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usunąć tę roślinę?"
+          }
+        }
+      }
+    },
+    "plant_rhythm_section_title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rhythm"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rytm"
+          }
+        }
+      }
+    },
+    "plant_show_all_entries": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show all"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pokaż wszystko"
           }
         }
       }
@@ -1689,6 +2241,70 @@
         }
       }
     },
+    "ready_soil_check_label": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ready for a soil check"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pora sprawdzić ziemię"
+          }
+        }
+      }
+    },
+    "ready_to_water_status_sentence %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ready for about %@ once the top soil feels dry."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gotowa na ok. %@, gdy wierzch ziemi przeschnie."
+          }
+        }
+      }
+    },
+    "recovering_due_line": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recovering · let the soil dry"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dochodzi do siebie · niech ziemia przeschnie"
+          }
+        }
+      }
+    },
+    "recovering_short_label": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recovering"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Regeneracja"
+          }
+        }
+      }
+    },
     "reminder_count %lld": {
       "localizations": {
         "en": {
@@ -1697,7 +2313,7 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld reminder"
+                  "value": "1 reminder"
                 }
               },
               "other": {
@@ -1727,7 +2343,7 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld przypomnienie"
+                  "value": "1 przypomnienie"
                 }
               },
               "other": {
@@ -1757,6 +2373,54 @@
         }
       }
     },
+    "resting_due_line": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resting · let the soil dry"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Odpoczywa · niech ziemia przeschnie"
+          }
+        }
+      }
+    },
+    "resting_status_sentence %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recovering — let the top %@ dry before watering."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dochodzi do siebie — niech górne %@ ziemi przeschnie przed podlaniem."
+          }
+        }
+      }
+    },
+    "rhythm_learned_footnote %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Savia learned this from your last %lld waterings."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Savia nauczyła się tego z ostatnich %lld podlewań."
+          }
+        }
+      }
+    },
     "save_to_room %@": {
       "localizations": {
         "en": {
@@ -1776,51 +2440,15 @@
     "saved_batch_progress %lld": {
       "localizations": {
         "en": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Saved %lld plant · Ready for the next"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Saved %lld plants · Ready for the next"
-                }
-              }
-            }
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld added"
           }
         },
         "pl": {
-          "variations": {
-            "plural": {
-              "few": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Zapisano: %lld rośliny · Gotowe na kolejną"
-                }
-              },
-              "many": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Zapisano: %lld roślin · Gotowe na kolejną"
-                }
-              },
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Zapisano: %lld roślina · Gotowe na kolejną"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Zapisano: %lld rośliny · Gotowe na kolejną"
-                }
-              }
-            }
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dodano: %lld"
           }
         }
       }
@@ -1873,6 +2501,22 @@
         }
       }
     },
+    "settings_delete_all_data": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete All Data"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usuń wszystkie dane"
+          }
+        }
+      }
+    },
     "settings_delete_fresh_confirm_hint": {
       "localizations": {
         "en": {
@@ -1894,13 +2538,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Export Plant Journal"
+            "value": "Export Care Journal"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Eksportuj dziennik roślin"
+            "value": "Eksportuj dziennik pielęgnacji"
           }
         }
       }
@@ -2022,13 +2666,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "ACCOUNT"
+            "value": "Account"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "KONTO"
+            "value": "Konto"
           }
         }
       }
@@ -2038,13 +2682,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "SAVIA PLUS"
+            "value": "Savia Plus"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "SAVIA PLUS"
+            "value": "Savia Plus"
           }
         }
       }
@@ -2054,13 +2698,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "PREFERENCES"
+            "value": "Preferences"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "PREFERENCJE"
+            "value": "Preferencje"
           }
         }
       }
@@ -2070,13 +2714,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "YOUR DATA"
+            "value": "Your Data"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "TWOJE DANE"
+            "value": "Twoje dane"
           }
         }
       }
@@ -2086,13 +2730,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Turn on private cloud backup across devices"
+            "value": "Back up your plants privately across your devices."
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Włącz prywatną kopię w chmurze między urządzeniami"
+            "value": "Prywatna kopia zapasowa Twoich roślin na wszystkich urządzeniach."
           }
         }
       }
@@ -2166,13 +2810,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Signed in with Apple · Cloud backup on"
+            "value": "Signed in with Apple"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zalogowano przez Apple · Kopia w chmurze włączona"
+            "value": "Zalogowano przez Apple"
           }
         }
       }
@@ -2214,7 +2858,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Measurement Units"
+            "value": "Units"
           }
         },
         "pl": {
@@ -2237,6 +2881,54 @@
           "stringUnit": {
             "state": "translated",
             "value": "Savia Plus"
+          }
+        }
+      }
+    },
+    "shown_above_many %@ %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@, %@, and more are shown above"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@, %@ i inne są wyżej"
+          }
+        }
+      }
+    },
+    "shown_above_one %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ is shown above"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ jest wyżej"
+          }
+        }
+      }
+    },
+    "shown_above_two %@ %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ and %@ are shown above"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ i %@ są wyżej"
           }
         }
       }
@@ -2345,13 +3037,13 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld plant could use a look today"
+                  "value": "1 plant needs you today"
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld plants could use a look today"
+                  "value": "%lld plants need you today"
                 }
               }
             }
@@ -2363,25 +3055,25 @@
               "few": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld rośliny czekają dziś na spojrzenie"
+                  "value": "%lld rośliny czekają dziś"
                 }
               },
               "many": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld roślin czeka dziś na spojrzenie"
+                  "value": "%lld roślin czeka dziś"
                 }
               },
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld roślina czeka dziś na spojrzenie"
+                  "value": "1 roślina czeka dziś"
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld rośliny czeka dziś na spojrzenie"
+                  "value": "%lld rośliny czeka dziś"
                 }
               }
             }
@@ -2394,13 +3086,65 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Everything else in your home is happy."
+            "value": "Everything else is happy."
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wszystkie pozostałe rośliny mają się świetnie."
+            "value": "Reszta ma się świetnie."
+          }
+        }
+      }
+    },
+    "today_water_headline %lld": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "1 plant needs water today"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld plants need water today"
+                }
+              }
+            }
+          }
+        },
+        "pl": {
+          "variations": {
+            "plural": {
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld rośliny potrzebują dziś wody"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld roślin potrzebuje dziś wody"
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "1 roślina potrzebuje dziś wody"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld rośliny potrzebuje dziś wody"
+                }
+              }
+            }
           }
         }
       }
@@ -2426,13 +3170,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Care notes verified with RHS"
+            "value": "Checked against RHS care guidance"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wskazówki potwierdzone przez RHS"
+            "value": "Sprawdzono z wytycznymi RHS"
           }
         }
       }
@@ -2469,6 +3213,22 @@
         }
       }
     },
+    "watered_about_volume %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Watered ~%@"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Podlano ~%@"
+          }
+        }
+      }
+    },
     "watered_days_ago %lld": {
       "localizations": {
         "en": {
@@ -2477,7 +3237,7 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "Watered %lld day ago"
+                  "value": "Watered 1 day ago"
                 }
               },
               "other": {
@@ -2495,28 +3255,44 @@
               "few": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "Podlano %lld dni temu"
+                  "value": "%lld dni od podlania"
                 }
               },
               "many": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "Podlano %lld dni temu"
+                  "value": "%lld dni od podlania"
                 }
               },
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "Podlano %lld dzień temu"
+                  "value": "1 dzień od podlania"
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "Podlano %lld dnia temu"
+                  "value": "%lld dnia od podlania"
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "watered_today_label": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Watered today"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Podlewanie: dziś"
           }
         }
       }

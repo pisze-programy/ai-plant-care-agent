@@ -12,60 +12,79 @@ public struct RoomJournalView: View {
 
     public var body: some View {
         let strings = SaviaStrings(store.language)
-        ScrollView {
-            VStack(alignment: .leading, spacing: SaviaSpacing.lg) {
-                topBar(strings: strings)
-                roomPhotoBanner(strings: strings)
-                plantTilesGrid(strings: strings)
-                memoriesCard(strings: strings)
-                recentCareSection(strings: strings)
-                upcomingSection(strings: strings)
+        GeometryReader { outerProxy in
+            let heroHeight = max(340, min(420, outerProxy.size.height * 0.46))
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    stretchyHero(height: heroHeight)
+
+                    VStack(alignment: .leading, spacing: SaviaSpacing.sectionGap) {
+                        headerTitleBlock(strings: strings)
+                            .padding(.horizontal, SaviaSpacing.screenMargin)
+
+                        plantPortraitStrip(strings: strings)
+
+                        remembersSection(strings: strings)
+                            .padding(.horizontal, SaviaSpacing.screenMargin)
+
+                        recentCareSection(strings: strings)
+                            .padding(.horizontal, SaviaSpacing.screenMargin)
+
+                        upcomingSection(strings: strings)
+                            .padding(.horizontal, SaviaSpacing.screenMargin)
+                    }
+                    .offset(y: -52)
+                    .padding(.bottom, SaviaSpacing.sm)
+                }
             }
-            .padding(.horizontal, SaviaSpacing.xl)
-            .padding(.top, SaviaSpacing.sm)
-            .padding(.bottom, SaviaSpacing.xl)
+            .ignoresSafeArea(edges: .top)
+            .saviaSoftScrollEdge(for: .bottom)
+            .background(SaviaColors.canvasCeramic.ignoresSafeArea())
+            .safeAreaBar(edge: .bottom) {
+                bottomComposerBar(strings: strings)
+            }
         }
-        .background(SaviaColors.canvasCeramic.ignoresSafeArea())
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            bottomCTA(strings: strings)
-        }
+        .navigationTitle("")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
+        #endif
         .task {
             store.send(.onAppear)
         }
     }
 
-    private func topBar(strings: SaviaStrings) -> some View {
-        HStack {
-            Button {
-                store.send(.backTapped)
-            } label: {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(SaviaColors.inkPrimary)
-                    .frame(width: 38, height: 38)
-                    .background(SaviaColors.surfaceCard, in: Circle())
-                    .overlay(Circle().strokeBorder(SaviaColors.borderDivider, lineWidth: 1))
+    private func stretchyHero(height: CGFloat) -> some View {
+        GeometryReader { geo in
+            let minY = geo.frame(in: .global).minY
+            let extra = max(0, minY)
+            ZStack(alignment: .bottom) {
+                SaviaPhoto(
+                    roomName: store.room.name,
+                    cornerRadius: 0,
+                    showsBorder: false
+                )
+                .frame(width: geo.size.width, height: height + extra)
+                .clipped()
+
+                LinearGradient(
+                    stops: [
+                        .init(color: SaviaColors.canvasCeramic.opacity(0), location: 0.56),
+                        .init(color: SaviaColors.canvasCeramic.opacity(0.68), location: 0.82),
+                        .init(color: SaviaColors.canvasCeramic, location: 1.0)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
             }
-            .buttonStyle(.plain)
-
-            Spacer()
-
-            VStack(spacing: 2) {
-                Text(strings.localizedRoomName(store.room.name))
-                    .font(SaviaTypography.displaySheetTitle)
-                    .foregroundStyle(SaviaColors.inkPrimary)
-                Text(strings.plantCount(store.plants.count))
-                    .font(SaviaTypography.uiCaption)
-                    .foregroundStyle(SaviaColors.inkSecondary)
-                    .saviaTabularNumerals()
-            }
-
-            Spacer()
-            Color.clear.frame(width: 38, height: 38)
+            .frame(width: geo.size.width, height: height + extra)
+            .offset(y: -extra)
         }
+        .frame(height: height)
     }
 
-    private func roomPhotoBanner(strings: SaviaStrings) -> some View {
+    private func headerTitleBlock(strings: SaviaStrings) -> some View {
         let lightCaption: String = {
             if let notes = store.room.lightNotes, !notes.isEmpty {
                 return notes
@@ -73,149 +92,105 @@ public struct RoomJournalView: View {
             return LightExposure.brightIndirect.consumerCaption(in: store.language)
         }()
 
-        return ZStack(alignment: .topLeading) {
-            BotanicalPortraitView(roomName: store.room.name)
-                .frame(height: 156)
-                .frame(maxWidth: .infinity)
-                .clipShape(RoundedRectangle(cornerRadius: SaviaRadius.lg, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: SaviaRadius.lg, style: .continuous)
-                        .strokeBorder(SaviaColors.borderDivider, lineWidth: 1)
-                )
+        return VStack(alignment: .leading, spacing: 6) {
+            Text(strings.localizedRoomName(store.room.name))
+                .font(SaviaTypography.heroTitle)
+                .foregroundStyle(SaviaColors.inkPrimary)
 
-            SaviaGlassClearPill {
-                HStack(spacing: 5) {
-                    Image(systemName: "sun.max.fill")
-                        .font(.system(size: 11))
-                        .foregroundStyle(SaviaColors.ochrePrimary)
-                    Text(lightCaption)
-                        .font(SaviaTypography.uiPill)
-                        .foregroundStyle(SaviaColors.inkPrimary)
-                        .lineLimit(1)
-                }
+            HStack(spacing: 6) {
+                Text("\(strings.plantCount(store.plants.count)) ·")
+                    .saviaTabularNumerals()
+                Image(systemName: "sun.max")
+                    .font(.system(size: 13, weight: .medium))
+                Text(lightCaption)
+                    .lineLimit(2)
             }
-            .padding(SaviaSpacing.md)
+            .font(SaviaTypography.secondary)
+            .foregroundStyle(SaviaColors.inkSecondary)
         }
     }
 
-    private func plantTilesGrid(strings: SaviaStrings) -> some View {
-        let columns = [GridItem(.adaptive(minimum: 98), spacing: SaviaSpacing.sm)]
-        return LazyVGrid(columns: columns, spacing: SaviaSpacing.sm) {
-            ForEach(store.plants) { plant in
-                Button {
-                    store.send(.plantTileTapped(plant))
-                } label: {
-                    VStack(alignment: .leading, spacing: 6) {
-                        BotanicalPortraitView(
-                            plant: plant,
-                            imageData: plant.primaryPhotoId.flatMap { store.thumbnailsByPhotoId[$0] }
-                        )
-                        .frame(height: 82)
-                        .frame(maxWidth: .infinity)
-                        .clipShape(RoundedRectangle(cornerRadius: SaviaRadius.sm, style: .continuous))
+    private func plantPortraitStrip(strings: SaviaStrings) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(alignment: .top, spacing: SaviaSpacing.md) {
+                ForEach(store.plants) { plant in
+                    Button {
+                        store.send(.plantTileTapped(plant))
+                    } label: {
+                        VStack(alignment: .leading, spacing: SaviaSpacing.sm) {
+                            SaviaPhoto(
+                                plant: plant,
+                                imageData: plant.primaryPhotoId.flatMap { store.thumbnailsByPhotoId[$0] },
+                                cornerRadius: SaviaRadius.lg,
+                                showsBorder: true
+                            )
+                            .frame(width: 132, height: 176)
 
-                        Text(strings.localizedPlantName(plant.nickname))
-                            .font(SaviaTypography.uiCaption)
-                            .fontWeight(.semibold)
-                            .foregroundStyle(SaviaColors.inkPrimary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.85)
-
-                        if plant.canQuickWater,
-                           plant.healthStatus == .actionNeeded,
-                           let ml = plant.careProfile?.waterVolumeMl {
-                            let formatted = store.unit.formatVolume(ml: ml, language: store.language)
-                            Text(strings.waterAboutVolume(formatted))
-                                .font(SaviaTypography.uiPill)
-                                .foregroundStyle(SaviaColors.waterPrimary)
-                                .saviaTabularNumerals()
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.75)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 4)
-                                .background(SaviaColors.waterTint, in: Capsule())
-                        } else {
-                            let label = (plant.careProfile?.activeRecoveryPlan != nil || plant.careProfile?.waterVolumeMl == nil)
-                                ? strings.checkSoilLabel
-                                : plant.healthStatus.consumerLabel(in: store.language)
-                            let tone = tileBadgeColors(for: plant)
-                            HStack(spacing: 4) {
-                                Circle()
-                                    .fill(tone.foreground)
-                                    .frame(width: 5, height: 5)
-                                Text(label)
-                                    .font(SaviaTypography.uiPill)
-                                    .foregroundStyle(tone.foreground)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(plant.nickname)
+                                    .font(.system(.subheadline, weight: .semibold))
+                                    .foregroundStyle(SaviaColors.inkPrimary)
                                     .lineLimit(1)
-                                    .minimumScaleFactor(0.72)
+
+                                if let exception = exceptionLabel(for: plant, strings: strings) {
+                                    Text(exception.text)
+                                        .font(SaviaTypography.captionTabular)
+                                        .foregroundStyle(exception.color)
+                                        .lineLimit(1)
+                                }
                             }
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(tone.background, in: Capsule())
+                            .frame(width: 132, alignment: .leading)
                         }
                     }
-                    .padding(SaviaSpacing.sm)
-                    .background(
-                        SaviaColors.surfaceCard,
-                        in: RoundedRectangle(cornerRadius: SaviaRadius.md, style: .continuous)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: SaviaRadius.md, style: .continuous)
-                            .strokeBorder(SaviaColors.borderDivider, lineWidth: 1)
-                    )
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
+            .padding(.horizontal, SaviaSpacing.screenMargin)
         }
     }
 
-    private func memoriesCard(strings: SaviaStrings) -> some View {
-        VStack(alignment: .leading, spacing: SaviaSpacing.sm) {
-            HStack(spacing: 6) {
-                Image(systemName: "leaf.fill")
-                    .font(.system(size: 12))
-                    .foregroundStyle(SaviaColors.sagePrimary)
-                Text(strings.journalWhatSaviaRemembers)
-                    .font(SaviaTypography.uiSectionHead)
-                    .foregroundStyle(SaviaColors.sagePrimary)
-            }
+    private func remembersSection(strings: SaviaStrings) -> some View {
+        VStack(alignment: .leading, spacing: SaviaSpacing.md) {
+            Text(strings.journalWhatSaviaRemembers)
+                .font(SaviaTypography.sectionHeader)
+                .foregroundStyle(SaviaColors.inkPrimary)
 
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: SaviaSpacing.sm) {
                 ForEach(store.roomMemories, id: \.self) { note in
-                    Text(note)
-                        .font(SaviaTypography.uiBody)
-                        .foregroundStyle(SaviaColors.inkPrimary)
+                    HStack(alignment: .top, spacing: 10) {
+                        Circle()
+                            .fill(SaviaColors.inkTertiary)
+                            .frame(width: 5, height: 5)
+                            .padding(.top, 9)
+                        Text(note)
+                            .font(SaviaTypography.chatBody)
+                            .foregroundStyle(SaviaColors.inkPrimary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(SaviaSpacing.lg)
-        .background(SaviaColors.sageTint, in: RoundedRectangle(cornerRadius: SaviaRadius.md, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: SaviaRadius.md, style: .continuous)
-                .strokeBorder(SaviaColors.sagePrimary.opacity(0.18), lineWidth: 1)
-        )
     }
 
     private func recentCareSection(strings: SaviaStrings) -> some View {
-        VStack(alignment: .leading, spacing: SaviaSpacing.sm) {
+        VStack(alignment: .leading, spacing: SaviaSpacing.md) {
             Text(strings.journalRecentCare)
-                .font(SaviaTypography.uiSectionHead)
+                .font(SaviaTypography.sectionHeader)
                 .foregroundStyle(SaviaColors.inkPrimary)
 
-            SaviaWhiteCard(cornerRadius: SaviaRadius.md, padding: SaviaSpacing.md) {
-                if store.recentCare.isEmpty {
-                    Text(strings.journalNoRecentCare)
-                        .font(SaviaTypography.uiCaption)
-                        .foregroundStyle(SaviaColors.inkSecondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                } else {
-                    VStack(spacing: SaviaSpacing.sm) {
-                        ForEach(store.recentCare) { action in
-                            recentCareRow(action: action, strings: strings)
-                            if action.id != store.recentCare.last?.id {
-                                Divider().overlay(SaviaColors.borderDivider)
-                            }
+            if store.recentCare.isEmpty {
+                Text(strings.journalNoRecentCare)
+                    .font(SaviaTypography.secondary)
+                    .foregroundStyle(SaviaColors.inkSecondary)
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(store.recentCare) { action in
+                        recentCareRow(action: action, strings: strings)
+                        if action.id != store.recentCare.last?.id {
+                            Rectangle()
+                                .fill(SaviaColors.borderDivider)
+                                .frame(height: 0.5)
+                                .padding(.leading, 40)
                         }
                     }
                 }
@@ -224,129 +199,96 @@ public struct RoomJournalView: View {
     }
 
     private func recentCareRow(action: CareActionRecord, strings: SaviaStrings) -> some View {
-        let isExpanded = store.expandedCareActionIds.contains(action.id)
         let date = Date(timeIntervalSince1970: Double(action.performedAt) / 1000.0)
-        let plantTitle = strings.localizedPlantName(store.state.plantName(for: action.plantId))
-        let headline: String = {
+        let matchedPlant = store.state.plant(for: action.plantId)
+        let plantTitle = matchedPlant?.nickname ?? ""
+        let detailText: String = {
             if let ml = action.amountMl, action.actionType == .water {
                 let formatted = store.unit.formatVolume(ml: ml, language: store.language)
-                let label = strings.wateredVolume(formatted)
-                return plantTitle.isEmpty ? label : "\(plantTitle) · \(label)"
+                return strings.wateredVolume(formatted)
             }
-            return plantTitle.isEmpty ? action.summary1Line : "\(plantTitle) · \(action.summary1Line)"
+            return action.summary1Line
         }()
-        let expandedNote = formattedCareDetails(for: action, strings: strings)
 
-        return Button {
-            store.send(.toggleCareActionExpanded(action.id))
-        } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text(headline)
-                        .font(SaviaTypography.uiBody)
-                        .foregroundStyle(SaviaColors.inkPrimary)
+        return HStack(alignment: .center, spacing: SaviaSpacing.md) {
+            if let matchedPlant {
+                SaviaPhoto(
+                    plant: matchedPlant,
+                    imageData: matchedPlant.primaryPhotoId.flatMap { store.thumbnailsByPhotoId[$0] },
+                    cornerRadius: 8,
+                    showsBorder: true,
+                    tightCrop: true
+                )
+                .frame(width: 28, height: 28)
+            } else {
+                SaviaPhoto(bundled: nil, cornerRadius: 8, showsBorder: true)
+                    .frame(width: 28, height: 28)
+            }
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(plantTitle.isEmpty ? detailText : plantTitle)
+                    .font(SaviaTypography.rowTitle)
+                    .foregroundStyle(SaviaColors.inkPrimary)
+                    .lineLimit(1)
+                if !plantTitle.isEmpty {
+                    Text(detailText)
+                        .font(SaviaTypography.secondary)
+                        .foregroundStyle(SaviaColors.inkSecondary)
                         .saviaTabularNumerals()
-                    Spacer()
-                    Text(strings.formatShortDate(date))
-                        .font(SaviaTypography.uiCaption)
-                        .foregroundStyle(SaviaColors.inkTertiary)
-                        .saviaTabularNumerals()
-                    Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(SaviaColors.inkTertiary)
-                }
-                if isExpanded {
-                    VStack(alignment: .leading, spacing: 3) {
-                        if let expandedNote {
-                            Text(expandedNote)
-                                .font(SaviaTypography.uiCaption)
-                                .foregroundStyle(SaviaColors.inkPrimary)
-                                .saviaTabularNumerals()
-                        }
-                        Text("\(strings.formatShortDate(date)) · \(strings.formatTime(date))")
-                            .font(SaviaTypography.uiCaption)
-                            .foregroundStyle(SaviaColors.inkSecondary)
-                            .saviaTabularNumerals()
-                    }
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .padding(.vertical, 3)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
 
-    private func tileBadgeColors(for plant: PlantRecord) -> (foreground: Color, background: Color) {
-        if plant.careProfile?.activeRecoveryPlan != nil || plant.careProfile?.waterVolumeMl == nil {
-            return (SaviaColors.ochrePrimary, SaviaColors.ochreTint)
-        }
-        switch plant.healthStatus {
-        case .healthy: return (SaviaColors.sagePrimary, SaviaColors.sageTint)
-        case .watch: return (SaviaColors.ochrePrimary, SaviaColors.ochreTint)
-        case .actionNeeded: return (SaviaColors.waterPrimary, SaviaColors.waterTint)
-        case .urgent: return (SaviaColors.terracottaPrimary, SaviaColors.terracottaTint)
-        }
-    }
+            Spacer(minLength: 8)
 
-    private func formattedCareDetails(for action: CareActionRecord, strings: SaviaStrings) -> String? {
-        guard let data = action.detailsJson.data(using: .utf8),
-              let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              !dict.isEmpty else {
-            return action.summary1Line.isEmpty ? nil : action.summary1Line
+            Text(strings.formatShortDate(date))
+                .font(SaviaTypography.secondary)
+                .foregroundStyle(SaviaColors.inkTertiary)
+                .saviaTabularNumerals()
         }
-        var parts: [String] = []
-        if let note = dict["note"] as? String ?? dict["notes"] as? String, !note.isEmpty {
-            parts.append(note)
-        }
-        if let moisture = dict["soil_moisture"] as? String, !moisture.isEmpty {
-            parts.append(moisture)
-        }
-        if let ml = action.amountMl, action.actionType == .water {
-            parts.append(store.unit.formatVolume(ml: ml, language: store.language))
-        }
-        return parts.isEmpty ? action.summary1Line : parts.joined(separator: " · ")
+        .padding(.vertical, SaviaSpacing.md)
     }
 
     private func upcomingSection(strings: SaviaStrings) -> some View {
-        VStack(alignment: .leading, spacing: SaviaSpacing.sm) {
+        VStack(alignment: .leading, spacing: SaviaSpacing.md) {
             Text(strings.journalUpcoming)
-                .font(SaviaTypography.uiSectionHead)
+                .font(SaviaTypography.sectionHeader)
                 .foregroundStyle(SaviaColors.inkPrimary)
 
-            SaviaWhiteCard(cornerRadius: SaviaRadius.md, padding: SaviaSpacing.md) {
-                if store.upcomingChecks.isEmpty {
-                    Text(strings.journalNoUpcoming)
-                        .font(SaviaTypography.uiCaption)
-                        .foregroundStyle(SaviaColors.inkSecondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                } else {
-                    VStack(spacing: SaviaSpacing.sm) {
-                        ForEach(store.upcomingChecks) { job in
-                            let dueDate = Date(timeIntervalSince1970: Double(job.dueAt) / 1000.0)
-                            let isPhoto = job.jobType == .photoFollowup
-                            HStack(spacing: SaviaSpacing.sm) {
-                                Circle()
-                                    .fill(isPhoto ? SaviaColors.ochrePrimary : SaviaColors.waterPrimary)
-                                    .frame(width: 7, height: 7)
-                                Text(job.promptGoal)
-                                    .font(SaviaTypography.uiBody)
-                                    .foregroundStyle(SaviaColors.inkPrimary)
-                                Spacer()
-                                Text(strings.formatShortDate(dueDate))
-                                    .font(SaviaTypography.uiPill)
-                                    .foregroundStyle(isPhoto ? SaviaColors.ochrePrimary : SaviaColors.waterPrimary)
-                                    .saviaTabularNumerals()
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 4)
-                                    .background(
-                                        isPhoto ? SaviaColors.ochreTint : SaviaColors.waterTint,
-                                        in: Capsule()
-                                    )
-                            }
-                            .padding(.vertical, 3)
-                            if job.id != store.upcomingChecks.last?.id {
-                                Divider().overlay(SaviaColors.borderDivider)
-                            }
+            if store.upcomingChecks.isEmpty {
+                Text(strings.journalNoUpcoming)
+                    .font(SaviaTypography.secondary)
+                    .foregroundStyle(SaviaColors.inkSecondary)
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(store.upcomingChecks) { job in
+                        let dueDate = Date(timeIntervalSince1970: Double(job.dueAt) / 1000.0)
+                        let isPhoto = job.jobType == .photoFollowup
+
+                        HStack(alignment: .firstTextBaseline, spacing: SaviaSpacing.md) {
+                            Circle()
+                                .fill(isPhoto ? SaviaColors.ochrePrimary : SaviaColors.waterPrimary)
+                                .frame(width: 7, height: 7)
+
+                            Text(job.promptGoal)
+                                .font(SaviaTypography.chatBody)
+                                .foregroundStyle(SaviaColors.inkPrimary)
+                                .fixedSize(horizontal: false, vertical: true)
+
+                            Spacer(minLength: 8)
+
+                            Text(strings.formatShortDate(dueDate))
+                                .font(SaviaTypography.secondary)
+                                .foregroundStyle(SaviaColors.inkTertiary)
+                                .saviaTabularNumerals()
+                        }
+                        .padding(.vertical, SaviaSpacing.md)
+
+                        if job.id != store.upcomingChecks.last?.id {
+                            Rectangle()
+                                .fill(SaviaColors.borderDivider)
+                                .frame(height: 0.5)
+                                .padding(.leading, 19)
                         }
                     }
                 }
@@ -354,26 +296,40 @@ public struct RoomJournalView: View {
         }
     }
 
-    private func bottomCTA(strings: SaviaStrings) -> some View {
-        VStack(spacing: 0) {
-            LinearGradient(
-                colors: [SaviaColors.canvasCeramic.opacity(0), SaviaColors.canvasCeramic],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .frame(height: 22)
-
-            SaviaPrimaryButton(
-                strings.journalAskSaviaCTA,
-                systemImage: "bubble.left.and.bubble.right.fill",
-                tone: .sage
-            ) {
-                store.send(.askSaviaTapped)
+    private func bottomComposerBar(strings: SaviaStrings) -> some View {
+        Button {
+            store.send(.askSaviaTapped)
+        } label: {
+            SaviaGlassCapsule(horizontalPadding: 18, verticalPadding: 14, isInteractive: true) {
+                HStack(spacing: SaviaSpacing.md) {
+                    Text(strings.journalAskSaviaCTA)
+                        .font(SaviaTypography.chatBody)
+                        .foregroundStyle(SaviaColors.inkSecondary)
+                        .lineLimit(1)
+                    Spacer()
+                    Image(systemName: "camera")
+                        .font(.system(size: 18, weight: .regular))
+                        .foregroundStyle(SaviaColors.inkSecondary)
+                }
             }
-            .padding(.horizontal, SaviaSpacing.xl)
-            .padding(.top, 4)
-            .padding(.bottom, SaviaSpacing.md)
-            .background(SaviaColors.canvasCeramic.ignoresSafeArea(edges: .bottom))
+            .frame(height: 52)
         }
+        .buttonStyle(.plain)
+        .padding(.horizontal, SaviaSpacing.screenMargin)
+        .padding(.bottom, SaviaSpacing.sm)
+    }
+
+    private func exceptionLabel(for plant: PlantRecord, strings: SaviaStrings) -> (text: String, color: Color)? {
+        if !plant.canQuickWater {
+            return (strings.recoveringShortLabel, SaviaColors.ochreText)
+        }
+        if plant.healthStatus == .actionNeeded, let ml = plant.careProfile?.waterVolumeMl {
+            let formatted = store.unit.formatVolume(ml: ml, language: store.language)
+            return ("~\(formatted)", SaviaColors.waterPrimary)
+        }
+        if plant.healthStatus == .watch || plant.healthStatus == .urgent {
+            return (strings.needsALookLine, SaviaColors.ochreText)
+        }
+        return nil
     }
 }

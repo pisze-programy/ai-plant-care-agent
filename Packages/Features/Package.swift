@@ -39,6 +39,7 @@ let package = Package(
                 .product(name: "Clocks", package: "swift-clocks")
             ],
             path: "Sources/SaviaFeatures",
+            resources: [.process("Resources")],
             swiftSettings: strictConcurrencySettings
         ),
         .testTarget(

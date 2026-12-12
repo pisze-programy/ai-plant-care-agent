@@ -8,6 +8,8 @@ public struct CameraOnboardingView: View {
     @Bindable var store: StoreOf<CameraOnboardingFeature>
     @State private var selectedPhotoItem: PhotosPickerItem?
     @State private var isShowingCameraPicker: Bool = false
+    @State private var isShowingDebugPresets: Bool = false
+    @State private var sheetDetent: PresentationDetent = .fraction(0.48)
 
     public init(store: StoreOf<CameraOnboardingFeature>) {
         self.store = store
@@ -15,28 +17,65 @@ public struct CameraOnboardingView: View {
 
     public var body: some View {
         let strings = SaviaStrings(store.language)
-        ZStack(alignment: .bottom) {
-            photoBackdrop(strings: strings)
+        let isSheetPresented = Binding<Bool>(
+            get: {
+                switch store.stage {
+                case .review, .blurryRetake, .error:
+                    return true
+                case .capture, .identifying:
+                    return false
+                }
+            },
+            set: { presented in
+                if !presented {
+                    store.send(.retakeTapped)
+                }
+            }
+        )
+
+        ZStack {
+            viewfinderBackdrop
 
             VStack {
                 topChrome(strings: strings)
                 Spacer()
+                bottomCaptureChrome(strings: strings)
             }
-
-            bottomSheet(strings: strings)
         }
-        .background(SaviaColors.canvasCeramic.ignoresSafeArea())
+        .background(Color.black.ignoresSafeArea())
         .task {
             store.send(.onAppear)
         }
         .onChange(of: selectedPhotoItem) { _, newItem in
             guard let newItem else { return }
+            selectedPhotoItem = nil
             Task {
                 if let data = try? await newItem.loadTransferable(type: Data.self) {
                     store.send(.photoDataCaptured(data))
                 }
             }
         }
+        .sheet(isPresented: isSheetPresented) {
+            stageSheetContent(strings: strings)
+                .presentationDetents([.fraction(0.48), .large], selection: $sheetDetent)
+                .presentationBackgroundInteraction(.enabled(upThrough: .fraction(0.48)))
+                .presentationBackground(SaviaColors.canvasCeramic.opacity(0.96))
+                .presentationDragIndicator(.visible)
+        }
+        #if DEBUG
+        .confirmationDialog(
+            strings.cameraSampleShelfLabel,
+            isPresented: $isShowingDebugPresets,
+            titleVisibility: .visible
+        ) {
+            ForEach(SamplePlantPhotoPreset.allCases) { preset in
+                Button(preset.title(in: store.language)) {
+                    store.send(.samplePresetTapped(preset))
+                }
+            }
+            Button(strings.cancelButton, role: .cancel) {}
+        }
+        #endif
         #if os(iOS)
         .fullScreenCover(isPresented: $isShowingCameraPicker) {
             CameraCapturePicker(
@@ -53,57 +92,38 @@ public struct CameraOnboardingView: View {
         #endif
     }
 
-    private func photoBackdrop(strings: SaviaStrings) -> some View {
-        ZStack {
-            if let data = store.capturedImageData {
-                BotanicalPortraitView(subject: previewSubject, imageData: data)
+    private var viewfinderBackdrop: some View {
+        let isReviewFraming = store.stage != .capture
+        return GeometryReader { geo in
+            ZStack(alignment: .top) {
+                SaviaColors.canvasCeramic
                     .ignoresSafeArea()
-            } else {
-                BotanicalPortraitView(subject: previewSubject)
-                    .ignoresSafeArea()
+
+                if isReviewFraming {
+                    let visibleHeight = geo.size.height * 0.58
+                    SaviaPhoto(
+                        imageData: store.capturedImageData,
+                        fallback: .cameraViewfinderFiddle,
+                        cornerRadius: 0,
+                        showsBorder: false
+                    )
+                    .frame(width: geo.size.width, height: geo.size.height)
+                    .offset(y: -geo.size.height * 0.36)
+                    .frame(width: geo.size.width, height: visibleHeight, alignment: .top)
+                    .clipped()
+                } else {
+                    SaviaPhoto(
+                        imageData: store.capturedImageData,
+                        fallback: .cameraViewfinderFiddle,
+                        cornerRadius: 0,
+                        showsBorder: false
+                    )
+                    .frame(width: geo.size.width, height: geo.size.height)
+                }
             }
-
-            framingBrackets
-                .padding(.horizontal, 36)
-                .padding(.top, 96)
-                .padding(.bottom, 340)
+            .animation(.spring(response: 0.4, dampingFraction: 0.88), value: isReviewFraming)
         }
-    }
-
-    private var previewSubject: BotanicalPortraitView.Subject {
-        switch store.selectedSamplePreset {
-        case .fiddleLeafFig, .blurryTestShot: return .ficus
-        case .floorMonstera: return .monstera
-        case .pearlEcheveria: return .succulent
-        case .calathea: return .genericPlant
-        }
-    }
-
-    private var framingBrackets: some View {
-        GeometryReader { geo in
-            let len: CGFloat = 24
-            Path { path in
-                let width = geo.size.width
-                let height = geo.size.height
-                path.move(to: CGPoint(x: 0, y: len))
-                path.addLine(to: CGPoint(x: 0, y: 0))
-                path.addLine(to: CGPoint(x: len, y: 0))
-
-                path.move(to: CGPoint(x: width - len, y: 0))
-                path.addLine(to: CGPoint(x: width, y: 0))
-                path.addLine(to: CGPoint(x: width, y: len))
-
-                path.move(to: CGPoint(x: 0, y: height - len))
-                path.addLine(to: CGPoint(x: 0, y: height))
-                path.addLine(to: CGPoint(x: len, y: height))
-
-                path.move(to: CGPoint(x: width - len, y: height))
-                path.addLine(to: CGPoint(x: width, y: height))
-                path.addLine(to: CGPoint(x: width, y: height - len))
-            }
-            .stroke(Color.white.opacity(0.85), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-        }
-        .allowsHitTesting(false)
+        .ignoresSafeArea()
     }
 
     private func topChrome(strings: SaviaStrings) -> some View {
@@ -111,9 +131,9 @@ public struct CameraOnboardingView: View {
             Button {
                 store.send(.closeTapped)
             } label: {
-                SaviaGlassCapsule(horizontalPadding: 11, verticalPadding: 11) {
+                SaviaGlassCircle(diameter: SaviaSpacing.minTouchTarget, isInteractive: true) {
                     Image(systemName: "xmark")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(SaviaColors.inkPrimary)
                 }
             }
@@ -123,188 +143,153 @@ public struct CameraOnboardingView: View {
             Spacer()
 
             if store.savedBatchCount > 0 {
-                SaviaGlassCapsule(horizontalPadding: 12, verticalPadding: 7) {
+                SaviaGlassCapsule(horizontalPadding: 14, verticalPadding: 10, isInteractive: false) {
                     Text(strings.savedBatchProgress(store.savedBatchCount))
-                        .font(SaviaTypography.uiCaption)
-                        .foregroundStyle(SaviaColors.sagePrimary)
+                        .font(.system(.subheadline, weight: .semibold))
+                        .foregroundStyle(SaviaColors.inkPrimary)
                         .saviaTabularNumerals()
                 }
             }
-
-            if store.stage != .capture {
-                Button {
-                    store.send(.retakeTapped)
-                } label: {
-                    SaviaGlassCapsule(horizontalPadding: 14, verticalPadding: 8) {
-                        HStack(spacing: 6) {
-                            Image(systemName: "camera.rotate")
-                                .font(.system(size: 13, weight: .semibold))
-                            Text(strings.cameraRetake)
-                                .font(SaviaTypography.uiCaption)
-                                .fontWeight(.semibold)
-                        }
-                        .foregroundStyle(SaviaColors.inkPrimary)
-                    }
-                }
-                .buttonStyle(.plain)
-            }
         }
-        .padding(.horizontal, SaviaSpacing.lg)
+        .padding(.horizontal, SaviaSpacing.screenMargin)
         .padding(.top, SaviaSpacing.md)
     }
 
-    private func bottomSheet(strings: SaviaStrings) -> some View {
-        SaviaGlassCard(cornerRadius: SaviaRadius.xl, padding: SaviaSpacing.xl) {
-            ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: SaviaSpacing.md) {
-                    switch store.stage {
-                    case .capture:
-                        captureContent(strings: strings)
-                    case .identifying:
-                        identifyingContent(strings: strings)
-                    case .review:
-                        reviewContent(strings: strings)
-                    case let .blurryRetake(guidance):
-                        blurryRetakeContent(guidance: guidance, strings: strings)
-                    case let .error(message):
-                        errorContent(message: message, strings: strings)
-                    }
+    @ViewBuilder
+    private func bottomCaptureChrome(strings: SaviaStrings) -> some View {
+        switch store.stage {
+        case .capture:
+            VStack(spacing: SaviaSpacing.xl) {
+                SaviaGlassCapsule(horizontalPadding: 14, verticalPadding: 7, isInteractive: false) {
+                    Text(strings.cameraCaptureHint)
+                        .font(.system(.subheadline, weight: .medium))
+                        .foregroundStyle(SaviaColors.inkPrimary)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .scrollBounceBehavior(.basedOnSize)
-            .frame(maxHeight: 460)
-        }
-        .padding(.horizontal, SaviaSpacing.sm)
-        .padding(.bottom, SaviaSpacing.sm)
-    }
 
-    private func captureContent(strings: SaviaStrings) -> some View {
-        VStack(alignment: .leading, spacing: SaviaSpacing.md) {
-            Text(strings.cameraCaptureTitle)
-                .font(SaviaTypography.displaySpeciesTitle)
-                .foregroundStyle(SaviaColors.inkPrimary)
-            Text(strings.cameraCaptureHint)
-                .font(SaviaTypography.uiBody)
-                .foregroundStyle(SaviaColors.inkSecondary)
-
-            if CameraCapturePicker.isCameraAvailable {
-                SaviaPrimaryButton(strings.cameraTakeShot, systemImage: "camera.fill", tone: .sage) {
-                    isShowingCameraPicker = true
-                }
-            } else {
-                #if targetEnvironment(simulator) || DEBUG
-                SaviaPrimaryButton(strings.cameraTakeShot, systemImage: "camera.fill", tone: .sage) {
-                    store.send(.samplePresetTapped(store.selectedSamplePreset))
-                }
-                #endif
-            }
-
-            PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
-                HStack(spacing: SaviaSpacing.sm) {
-                    Image(systemName: "photo.on.rectangle")
-                        .font(SaviaTypography.uiButton)
-                    Text(strings.cameraChooseFromLibrary)
-                        .font(SaviaTypography.uiButton)
-                }
-                .foregroundStyle(SaviaColors.inkPrimary)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 13)
-                .background(SaviaColors.surfaceRecessed, in: Capsule())
-                .overlay(Capsule().strokeBorder(SaviaColors.borderDivider, lineWidth: 1))
-            }
-            .buttonStyle(.plain)
-
-            #if targetEnvironment(simulator) || DEBUG
-            VStack(alignment: .leading, spacing: SaviaSpacing.xs) {
-                Text(strings.cameraSampleShelfLabel)
-                    .font(SaviaTypography.uiCaption)
-                    .foregroundStyle(SaviaColors.inkSecondary)
-                SaviaFlowLayout(horizontalSpacing: 8, verticalSpacing: 8) {
-                    ForEach(SamplePlantPhotoPreset.allCases) { preset in
-                        SaviaRoomChip(
-                            title: preset.title(in: store.language),
-                            isSelected: store.selectedSamplePreset == preset
-                        ) {
-                            store.send(.samplePresetTapped(preset))
+                HStack {
+                    PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
+                        SaviaGlassCircle(diameter: SaviaSpacing.minTouchTarget, isInteractive: true) {
+                            Image(systemName: "photo.on.rectangle")
+                                .font(.system(size: 17, weight: .medium))
+                                .foregroundStyle(SaviaColors.inkPrimary)
                         }
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(strings.cameraChooseFromLibrary)
+
+                    Spacer()
+
+                    shutterButton(strings: strings)
+
+                    Spacer()
+
+                    Color.clear
+                        .frame(width: SaviaSpacing.minTouchTarget, height: SaviaSpacing.minTouchTarget)
                 }
             }
-            #endif
+            .padding(.horizontal, SaviaSpacing.screenMargin)
+            .padding(.bottom, SaviaSpacing.xl)
+
+        case .identifying:
+            SaviaGlassCapsule(horizontalPadding: 18, verticalPadding: 12, isInteractive: false) {
+                HStack(spacing: SaviaSpacing.md) {
+                    ProgressView()
+                        .tint(SaviaColors.sagePrimary)
+                    Text(strings.cameraIdentifyingLabel)
+                        .font(SaviaTypography.uiButton)
+                        .foregroundStyle(SaviaColors.inkPrimary)
+                }
+            }
+            .padding(.bottom, SaviaSpacing.xxl)
+
+        case .review, .blurryRetake, .error:
+            EmptyView()
         }
     }
 
-    private func identifyingContent(strings: SaviaStrings) -> some View {
-        HStack(spacing: SaviaSpacing.md) {
-            ProgressView()
-                .tint(SaviaColors.sagePrimary)
-            Text(strings.cameraIdentifyingLabel)
-                .font(SaviaTypography.uiButton)
-                .foregroundStyle(SaviaColors.inkPrimary)
+    private func shutterButton(strings: SaviaStrings) -> some View {
+        ZStack {
+            Circle()
+                .stroke(Color.white, lineWidth: 4)
+                .frame(width: 76, height: 76)
+            Circle()
+                .fill(Color.white)
+                .frame(width: 62, height: 62)
         }
-        .padding(.vertical, SaviaSpacing.lg)
+        .contentShape(Circle())
+        .onTapGesture {
+            if CameraCapturePicker.isCameraAvailable {
+                isShowingCameraPicker = true
+            } else {
+                store.send(.samplePresetTapped(store.selectedSamplePreset))
+            }
+        }
+        #if DEBUG
+        .onLongPressGesture {
+            isShowingDebugPresets = true
+        }
+        #endif
+        .accessibilityLabel(strings.cameraTakeShot)
+        .accessibilityAddTraits(.isButton)
+    }
+
+    @ViewBuilder
+    private func stageSheetContent(strings: SaviaStrings) -> some View {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: SaviaSpacing.lg) {
+                switch store.stage {
+                case .review:
+                    reviewContent(strings: strings)
+                case let .blurryRetake(guidance):
+                    blurryRetakeContent(guidance: guidance, strings: strings)
+                case let .error(message):
+                    errorContent(message: message, strings: strings)
+                case .capture, .identifying:
+                    EmptyView()
+                }
+            }
+            .padding(SaviaSpacing.xxl)
+        }
     }
 
     @ViewBuilder
     private func reviewContent(strings: SaviaStrings) -> some View {
         if let candidate = store.selectedCandidate {
-            VStack(alignment: .leading, spacing: SaviaSpacing.md) {
-                VStack(alignment: .leading, spacing: 2) {
+            let confidenceLabel = candidate.confidence >= 0.85
+                ? strings.cameraVeryLikely
+                : strings.cameraGoodMatch
+
+            VStack(alignment: .leading, spacing: SaviaSpacing.lg) {
+                VStack(alignment: .leading, spacing: 4) {
                     Text(candidate.commonName)
-                        .font(SaviaTypography.displaySpeciesTitle)
+                        .font(SaviaTypography.speciesHeadline)
                         .foregroundStyle(SaviaColors.inkPrimary)
-                    Text(candidate.scientificName)
-                        .font(SaviaTypography.uiBody)
-                        .italic()
-                        .foregroundStyle(SaviaColors.inkSecondary)
+
+                    HStack(spacing: 6) {
+                        Text(candidate.scientificName)
+                            .font(SaviaTypography.secondary)
+                            .italic()
+                            .foregroundStyle(SaviaColors.inkSecondary)
+                        Text("·")
+                            .font(SaviaTypography.secondary)
+                            .foregroundStyle(SaviaColors.inkTertiary)
+                        Text(confidenceLabel)
+                            .font(SaviaTypography.captionTabular)
+                            .fontWeight(.medium)
+                            .foregroundStyle(SaviaColors.sageText)
+                    }
                 }
 
                 if store.isShowingAlternatives {
                     alternativesPickerSection(strings: strings)
                 }
 
-                VStack(alignment: .leading, spacing: SaviaSpacing.xs) {
-                    Text(strings.cameraWhereDoesItLive)
-                        .font(SaviaTypography.uiCaption)
-                        .foregroundStyle(SaviaColors.inkSecondary)
+                roomSelectionSection(strings: strings)
 
-                    SaviaFlowLayout(horizontalSpacing: 8, verticalSpacing: 8) {
-                        ForEach(store.availableRooms, id: \.self) { room in
-                            SaviaRoomChip(
-                                title: room,
-                                isSelected: store.selectedRoomName == room
-                            ) {
-                                store.send(.roomChipTapped(room))
-                            }
-                        }
-                        SaviaRoomChip(title: strings.cameraAddNewRoomChip, isSelected: store.isAddingNewRoom) {
-                            store.send(.toggleNewRoomInput)
-                        }
-                    }
-
-                    if store.isAddingNewRoom {
-                        HStack(spacing: SaviaSpacing.sm) {
-                            TextField(strings.cameraNewRoomPlaceholder, text: $store.newRoomDraft)
-                                .font(SaviaTypography.uiBody)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 9)
-                                .background(SaviaColors.surfaceCard, in: Capsule())
-                                .overlay(Capsule().strokeBorder(SaviaColors.borderDivider, lineWidth: 1))
-
-                            SaviaPrimaryButton(strings.cameraAddRoomConfirm, tone: .sage, isFullWidth: false) {
-                                store.send(.confirmNewRoomTapped)
-                            }
-                        }
-                        .padding(.top, 4)
-                    }
-                }
-
-                HStack(alignment: .top, spacing: SaviaSpacing.sm) {
+                HStack(alignment: .firstTextBaseline, spacing: SaviaSpacing.sm) {
                     Image(systemName: "drop")
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(SaviaColors.waterPrimary)
-                        .padding(.top, 2)
                     Text(
                         strings.carePlanSummary(
                             intervalDays: candidate.careProfile.baseCheckIntervalDays,
@@ -312,19 +297,13 @@ public struct CameraOnboardingView: View {
                             unit: store.unit
                         )
                     )
-                    .font(SaviaTypography.uiCaption)
-                    .foregroundStyle(SaviaColors.inkPrimary)
+                    .font(SaviaTypography.secondary)
+                    .foregroundStyle(SaviaColors.inkSecondary)
                     .saviaTabularNumerals()
                 }
-                .padding(SaviaSpacing.md)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(
-                    SaviaColors.surfaceWarmTint,
-                    in: RoundedRectangle(cornerRadius: SaviaRadius.md, style: .continuous)
-                )
 
                 VStack(spacing: SaviaSpacing.sm) {
-                    SaviaPrimaryButton(strings.saveToRoom(store.selectedRoomName), tone: .water) {
+                    SaviaPrimaryButton(strings.saveToRoom(store.selectedRoomName), tone: .sage) {
                         store.send(.saveSingleTapped)
                     }
                     .disabled(store.isSaving)
@@ -335,12 +314,13 @@ public struct CameraOnboardingView: View {
                     .disabled(store.isSaving)
 
                     Button {
+                        sheetDetent = .large
                         store.send(.notThisPlantTapped)
                     } label: {
                         Text(strings.cameraNotThisPlant)
-                            .font(SaviaTypography.uiCaption)
+                            .font(SaviaTypography.secondary)
                             .foregroundStyle(SaviaColors.inkSecondary)
-                            .padding(.top, 2)
+                            .padding(.top, SaviaSpacing.xs)
                     }
                     .buttonStyle(.plain)
                     .frame(maxWidth: .infinity, alignment: .center)
@@ -352,26 +332,34 @@ public struct CameraOnboardingView: View {
     private func alternativesPickerSection(strings: SaviaStrings) -> some View {
         VStack(alignment: .leading, spacing: SaviaSpacing.sm) {
             Text(strings.cameraOtherMatchesTitle)
-                .font(SaviaTypography.uiCaption)
+                .font(SaviaTypography.captionTabular)
                 .foregroundStyle(SaviaColors.inkSecondary)
-            SaviaFlowLayout(horizontalSpacing: 8, verticalSpacing: 8) {
-                ForEach(Array(store.candidates.enumerated()), id: \.element.id) { idx, option in
-                    SaviaRoomChip(
-                        title: option.commonName,
-                        isSelected: idx == store.selectedCandidateIndex
-                    ) {
-                        store.send(.selectCandidateIndex(idx))
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: SaviaSpacing.sm) {
+                    ForEach(Array(store.candidates.enumerated()), id: \.element.id) { idx, option in
+                        SaviaRoomChip(
+                            title: option.commonName,
+                            isSelected: idx == store.selectedCandidateIndex
+                        ) {
+                            store.send(.selectCandidateIndex(idx))
+                        }
                     }
                 }
             }
 
             HStack(spacing: SaviaSpacing.sm) {
-                TextField(strings.cameraCustomPlantPlaceholder, text: $store.customPlantDraft)
-                    .font(SaviaTypography.uiBody)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 9)
+                TextField(
+                    "",
+                    text: $store.customPlantDraft,
+                    prompt: Text(strings.cameraCustomPlantPlaceholder).foregroundStyle(SaviaColors.inkSecondary)
+                )
+                    .font(SaviaTypography.chatBody)
+                    .foregroundStyle(SaviaColors.inkPrimary)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
                     .background(SaviaColors.surfaceCard, in: Capsule())
-                    .overlay(Capsule().strokeBorder(SaviaColors.borderDivider, lineWidth: 1))
+                    .overlay(Capsule().strokeBorder(SaviaColors.borderDivider, lineWidth: 0.5))
 
                 SaviaPrimaryButton(strings.cameraUseCustomName, tone: .sage, isFullWidth: false) {
                     store.send(.applyCustomPlantNameTapped)
@@ -390,10 +378,10 @@ public struct CameraOnboardingView: View {
     private func blurryRetakeContent(guidance: String, strings: SaviaStrings) -> some View {
         VStack(alignment: .leading, spacing: SaviaSpacing.md) {
             Text(strings.cameraBlurryTitle)
-                .font(SaviaTypography.displaySheetTitle)
+                .font(SaviaTypography.editorialHeadline)
                 .foregroundStyle(SaviaColors.inkPrimary)
             Text(guidance)
-                .font(SaviaTypography.uiBody)
+                .font(SaviaTypography.chatBody)
                 .foregroundStyle(SaviaColors.inkSecondary)
             SaviaPrimaryButton(strings.cameraRetake, systemImage: "camera.fill", tone: .sage) {
                 store.send(.retakeTapped)
@@ -404,11 +392,75 @@ public struct CameraOnboardingView: View {
     private func errorContent(message: String, strings: SaviaStrings) -> some View {
         VStack(alignment: .leading, spacing: SaviaSpacing.md) {
             Text(message)
-                .font(SaviaTypography.uiBody)
+                .font(SaviaTypography.chatBody)
                 .foregroundStyle(SaviaColors.inkPrimary)
             SaviaPrimaryButton(strings.cameraRetake, systemImage: "camera.fill", tone: .sage) {
                 store.send(.retakeTapped)
             }
+        }
+    }
+}
+
+extension CameraOnboardingView {
+    func roomSelectionSection(strings: SaviaStrings) -> some View {
+        VStack(alignment: .leading, spacing: SaviaSpacing.sm) {
+            Text(strings.cameraWhereDoesItLive)
+                .font(SaviaTypography.uiButton)
+                .foregroundStyle(SaviaColors.inkPrimary)
+
+            if store.availableRooms.count <= 5 {
+                SaviaFlowLayout(horizontalSpacing: SaviaSpacing.sm, verticalSpacing: SaviaSpacing.sm) {
+                    roomChipItems(strings: strings)
+                }
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: SaviaSpacing.sm) {
+                        roomChipItems(strings: strings)
+                    }
+                    .padding(.horizontal, SaviaSpacing.xxl)
+                }
+                .padding(.horizontal, -SaviaSpacing.xxl)
+            }
+
+            if store.isAddingNewRoom {
+                HStack(spacing: SaviaSpacing.sm) {
+                    TextField(
+                        "",
+                        text: $store.newRoomDraft,
+                        prompt: Text(strings.cameraNewRoomPlaceholder).foregroundStyle(SaviaColors.inkSecondary)
+                    )
+                        .font(SaviaTypography.chatBody)
+                        .foregroundStyle(SaviaColors.inkPrimary)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(SaviaColors.surfaceCard, in: Capsule())
+                        .overlay(Capsule().strokeBorder(SaviaColors.borderDivider, lineWidth: 0.5))
+
+                    SaviaPrimaryButton(strings.cameraAddRoomConfirm, tone: .sage, isFullWidth: false) {
+                        store.send(.confirmNewRoomTapped)
+                    }
+                }
+                .padding(.top, 4)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func roomChipItems(strings: SaviaStrings) -> some View {
+        ForEach(store.availableRooms, id: \.self) { room in
+            SaviaRoomChip(
+                title: room,
+                isSelected: store.selectedRoomName == room
+            ) {
+                store.send(.roomChipTapped(room))
+            }
+        }
+        SaviaRoomChip(
+            title: strings.cameraAddNewRoomChip,
+            isSelected: store.isAddingNewRoom,
+            showsCheckmarkWhenSelected: false
+        ) {
+            store.send(.toggleNewRoomInput)
         }
     }
 }
